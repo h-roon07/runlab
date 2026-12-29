@@ -202,16 +202,17 @@ function updateMovement(delta) {
 // Third-person camera settings
 let aiming = false;
 
+
 const normalCamera = {
-    distance: 3.2,
-    shoulder: 0.65,
+    distance: 2.5,
+    shoulder: 0.55,
     height: 1.65,
     fov: 65
 };
 
 const aimCamera = {
     distance: 1.5,
-    shoulder: 0.65,
+    shoulder: 0.43,
     height: 1.65,
     fov: 50
 };
