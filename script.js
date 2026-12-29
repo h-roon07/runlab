@@ -70,6 +70,45 @@ createBox(-10, -5, 1, 4, 20, 0xaaaaaa);
 createBox(10, -5, 1, 4, 20, 0xaaaaaa);
 createBox(0, -15, 20, 4, 1, 0xaaaaaa);
 
+
+// Player character
+const player = new THREE.Group();
+player.position.set(0, 0, 8);
+scene.add(player);
+
+function bodyPart(w, h, d, x, y, z, color) {
+    const part = new THREE.Mesh(
+        new THREE.BoxGeometry(w, h, d),
+        new THREE.MeshStandardMaterial({ color })
+    );
+
+    part.position.set(x, y, z);
+    player.add(part);
+}
+
+// Head
+bodyPart(0.24, 0.28, 0.24,
+    0, 1.65, 0, 0xc49a80);
+
+// Torso
+bodyPart(0.45, 0.55, 0.25,
+    0, 1.23, 0, 0x252525);
+
+// Arms
+bodyPart(0.14, 0.55, 0.15,
+    -0.30, 1.20, 0, 0x252525);
+
+bodyPart(0.14, 0.55, 0.15,
+    0.30, 1.20, 0, 0x252525);
+
+// Legs
+bodyPart(0.19, 0.90, 0.20,
+    -0.12, 0.45, 0, 0x333333);
+
+bodyPart(0.19, 0.90, 0.20,
+    0.12, 0.45, 0, 0x333333);
+
+
 // Keyboard controls
 const keys = {};
 
@@ -154,8 +193,103 @@ function updateMovement(delta) {
 
     if (direction.lengthSq() > 0) {
         direction.normalize();
-        camera.position.addScaledVector(
-            direction, speed * delta
+        player.position.addScaledVector(
+    direction, speed * delta
+);
+
+// Third-person camera settings
+let aiming = false;
+
+const normalCamera = {
+    distance: 3.2,
+    shoulder: 0.65,
+    height: 1.65,
+    fov: 65
+};
+
+const aimCamera = {
+    distance: 1.5,
+    shoulder: 0.65,
+    height: 1.65,
+    fov: 50
+};
+
+// Right-click to aim
+window.addEventListener('pointerdown', (event) => {
+    if (event.button === 2) {
+        aiming = true;
+    }
+});
+
+window.addEventListener('pointerup', (event) => {
+    if (event.button === 2) {
+        aiming = false;
+    }
+});
+
+window.addEventListener('contextmenu', (event) => {
+    event.preventDefault();
+});
+
+window.addEventListener('blur', () => {
+    aiming = false;
+});
+
+// Alternative aiming key for iPad testing
+window.addEventListener('keydown', (event) => {
+    if (event.code === 'KeyQ' && !event.repeat) {
+        aiming = !aiming;
+    }
+});
+
+// Camera transition
+let cameraDistance = normalCamera.distance;
+let cameraShoulder = normalCamera.shoulder;
+let cameraHeight = normalCamera.height;
+
+function updateCamera(delta) {
+    const settings = aiming
+        ? aimCamera
+        : normalCamera;
+
+    const smooth = 1 - Math.exp(-15 * delta);
+
+    cameraDistance = THREE.MathUtils.lerp(
+        cameraDistance, settings.distance, smooth
+    );
+
+    cameraShoulder = THREE.MathUtils.lerp(
+        cameraShoulder, settings.shoulder, smooth
+    );
+
+    cameraHeight = THREE.MathUtils.lerp(
+        cameraHeight, settings.height, smooth
+    );
+
+    camera.fov = THREE.MathUtils.lerp(
+        camera.fov, settings.fov, smooth
+    );
+
+    camera.updateProjectionMatrix();
+
+    player.rotation.y = yaw;
+
+    const offset = new THREE.Vector3(
+        cameraShoulder, 0, cameraDistance
+    );
+
+    const rotation = new THREE.Euler(
+        pitch, yaw, 0, 'YXZ'
+    );
+
+    offset.applyEuler(rotation);
+
+    camera.position.copy(player.position);
+    camera.position.y += cameraHeight;
+    camera.position.add(offset);
+
+    camera.rotation.set(pitch, yaw, 0);
+}
         );
     }
 }
@@ -167,6 +301,7 @@ function animate() {
     const delta = Math.min(clock.getDelta(), 0.05);
 
     updateMovement(delta);
+    updateCamera(delta);
 
     const locked =
         document.pointerLockElement === renderer.domElement;
