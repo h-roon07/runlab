@@ -51,7 +51,10 @@ const grid = new THREE.GridHelper(100, 100);
 grid.position.y = 0.01;
 scene.add(grid);
 
-// Test objects
+
+// Test objects and colliders
+const colliders = [];
+
 function createBox(x, z, width, height, depth, color) {
     const box = new THREE.Mesh(
         new THREE.BoxGeometry(width, height, depth),
@@ -60,6 +63,13 @@ function createBox(x, z, width, height, depth, color) {
 
     box.position.set(x, height / 2, z);
     scene.add(box);
+
+    box.updateMatrixWorld(true);
+
+    colliders.push({
+        mesh: box,
+        bounds: new THREE.Box3().setFromObject(box)
+    });
 }
 
 createBox(0, -5, 2, 2, 2, 0xcc4444);
@@ -170,6 +180,39 @@ document.addEventListener('pointermove', (event) => {
     camera.rotation.set(pitch, yaw, 0);
 });
 
+// Player collision detection
+const playerRadius = 0.38;
+const playerHeight = 1.8;
+
+function canMoveTo(x, z) {
+    const bounds = new THREE.Box3(
+        new THREE.Vector3(
+            x - playerRadius,
+            player.position.y + 0.01,
+            z - playerRadius
+        ),
+        new THREE.Vector3(
+            x + playerRadius,
+            player.position.y + playerHeight,
+            z + playerRadius
+        )
+    );
+
+    // Map boundaries
+    if (Math.abs(x) > 49 || Math.abs(z) > 49) {
+        return false;
+    }
+
+    // Check solid objects
+    for (const collider of colliders) {
+        if (bounds.intersectsBox(collider.bounds)) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
 // Movement
 const clock = new THREE.Clock();
 
@@ -191,13 +234,31 @@ function updateMovement(delta) {
     if (keys.KeyD) direction.add(right);
     if (keys.KeyA) direction.sub(right);
 
+    
     if (direction.lengthSq() > 0) {
         direction.normalize();
-        player.position.addScaledVector(
-            direction, speed * delta
-        );
+
+        const dx = direction.x * speed * delta;
+        const dz = direction.z * speed * delta;
+
+        // Check X movement
+        if (canMoveTo(
+            player.position.x + dx,
+            player.position.z
+        )) {
+            player.position.x += dx;
+        }
+
+        // Check Z movement
+        if (canMoveTo(
+            player.position.x,
+            player.position.z + dz
+        )) {
+            player.position.z += dz;
+        }
     }
 }
+
 
 // Player physics
 let verticalVelocity = 0;
@@ -321,8 +382,31 @@ function updateCamera(delta) {
 
     offset.applyEuler(rotation);
 
-    camera.position.copy(player.position);
-    camera.position.y += cameraHeight;
+    // Camera pivot
+    const pivot = player.position.clone();
+    pivot.y += cameraHeight;
+
+    // Check for walls behind the player
+    const rayDirection = offset.clone().normalize();
+    const raycaster = new THREE.Raycaster(
+        pivot,
+        rayDirection,
+        0,
+        offset.length()
+    );
+
+    const hits = raycaster.intersectObjects(
+        colliders.map(c => c.mesh)
+    );
+
+    // Bring camera closer if obstructed
+    if (hits.length > 0) {
+        offset.setLength(
+            Math.max(0.05, hits[0].distance - 0.2)
+        );
+    }
+
+    camera.position.copy(pivot);
     camera.position.add(offset);
 
     camera.rotation.set(pitch, yaw, 0);
