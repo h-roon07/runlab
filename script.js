@@ -87,6 +87,7 @@ window.addEventListener('blur', () => {
     });
 });
 
+
 // Mouse controls
 let yaw = 0;
 let pitch = 0;
@@ -95,25 +96,27 @@ let shots = 0;
 const sensitivity = 0.002;
 const hud = document.getElementById('hud');
 
-renderer.domElement.addEventListener('click', async () => {
-    if (document.pointerLockElement === renderer.domElement) {
+// Register clicks independently
+renderer.domElement.addEventListener('pointerdown', (event) => {
+    if (event.button === 0) {
         shots++;
-        return;
-    }
-
-    try {
-        if (!renderer.domElement.requestPointerLock) {
-            throw new Error('Pointer lock unavailable');
-        }
-
-        await renderer.domElement.requestPointerLock();
-    } catch (error) {
-        hud.textContent = 'Pointer lock unavailable';
     }
 });
 
-document.addEventListener('mousemove', (event) => {
-    if (document.pointerLockElement !== renderer.domElement) {
+// Attempt mouse capture
+renderer.domElement.addEventListener('click', async () => {
+    if (!document.pointerLockElement) {
+        try {
+            await renderer.domElement.requestPointerLock();
+        } catch (error) {
+            console.log('Pointer lock unavailable');
+        }
+    }
+});
+
+// Camera rotation
+document.addEventListener('pointermove', (event) => {
+    if (event.pointerType !== 'mouse') {
         return;
     }
 
