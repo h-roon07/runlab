@@ -194,8 +194,10 @@ function updateMovement(delta) {
     if (direction.lengthSq() > 0) {
         direction.normalize();
         player.position.addScaledVector(
-    direction, speed * delta
-);
+            direction, speed * delta
+        );
+    }
+}
 
 // Third-person camera settings
 let aiming = false;
@@ -289,9 +291,6 @@ function updateCamera(delta) {
     camera.position.add(offset);
 
     camera.rotation.set(pitch, yaw, 0);
-}
-        );
-    }
 }
 
 // Game loop
