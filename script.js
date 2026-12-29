@@ -199,6 +199,40 @@ function updateMovement(delta) {
     }
 }
 
+// Player physics
+let verticalVelocity = 0;
+let grounded = true;
+
+const gravity = 20;
+const jumpSpeed = 6;
+
+// Jump controls
+window.addEventListener('keydown', (event) => {
+    if (event.code === 'Space') {
+        event.preventDefault();
+
+        if (grounded && !event.repeat) {
+            verticalVelocity = jumpSpeed;
+            grounded = false;
+        }
+    }
+});
+
+// Gravity and ground detection
+function updatePhysics(delta) {
+    if (!grounded) {
+        verticalVelocity -= gravity * delta;
+    }
+
+    player.position.y += verticalVelocity * delta;
+
+    if (player.position.y <= 0) {
+        player.position.y = 0;
+        verticalVelocity = 0;
+        grounded = true;
+    }
+}
+
 // Third-person camera settings
 let aiming = false;
 
@@ -301,6 +335,7 @@ function animate() {
     const delta = Math.min(clock.getDelta(), 0.05);
 
     updateMovement(delta);
+    updatePhysics(delta);
     updateCamera(delta);
 
     const locked =
