@@ -441,7 +441,11 @@ function updateTracers(delta) {
 }
 
 function shoot() {
-    if (reloading || ammo <= 0 || fireCooldown > 0) {
+    if (
+        reloading ||
+        (!unlimitedAmmo && ammo <= 0) ||
+        fireCooldown > 0
+    ) {
         return;
     }
 
@@ -792,7 +796,7 @@ function updateWeapon(delta) {
         firing &&
         weaponSettings.automatic &&
         !reloading &&
-        ammo > 0 &&
+        (unlimitedAmmo || ammo > 0) &&
         fireCooldown <= 0
     ) {
         const remainingTime = fireCooldown;
