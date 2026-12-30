@@ -422,12 +422,12 @@ window.addEventListener('keydown', (event) => {
 // Bullet tracers
 const tracers = [];
 
-function createTracer(start, end) {
+function createTracer(start, end, color = 0xffdd66) {
     const geometry = new THREE.BufferGeometry()
         .setFromPoints([start, end]);
 
     const material = new THREE.LineBasicMaterial({
-        color: 0xffdd66,
+        color: color,
         transparent: true,
         opacity: 0.85
     });
@@ -462,6 +462,7 @@ function updateTracers(delta) {
 }
 
 function shoot() {
+    if (!playerAlive) return;
     if (
         reloading ||
         (!unlimitedAmmo && ammo <= 0) ||
@@ -633,6 +634,7 @@ function createHitMarker(position) {
 
 // Reloading
 function startReload() {
+    if (!playerAlive) return;
     if (reloading) return;
     if (ammo === weaponSettings.magazineSize) return;
     if (reserveAmmo <= 0) return;
@@ -815,6 +817,47 @@ window.addEventListener('keydown', (event) => {
         }
 
         hitMarkers.length = 0;
+    }
+});
+
+// Combat mode controls
+window.addEventListener('keydown', (event) => {
+    if (event.repeat) return;
+
+    // Toggle passive/combat mode
+    if (event.code === 'KeyB') {
+        combatMode = !combatMode;
+
+        for (const bot of bots) {
+            bot.reactionTimer = 0;
+            bot.fireTimer = 1;
+
+            chooseBotDirection(bot);
+        }
+
+        if (!combatMode) {
+            respawnPlayer();
+        }
+    }
+
+    // Cycle difficulty
+    if (event.code === 'KeyN') {
+        difficulty =
+            (difficulty + 1) % difficulties.length;
+
+        for (const bot of bots) {
+            chooseBotDirection(bot);
+        }
+    }
+
+    // Manually restore health
+    if (event.code === 'KeyH' && playerAlive) {
+        playerHealth = 100;
+    }
+
+    // Reset deaths with other statistics
+    if (event.code === 'KeyT') {
+        playerDeaths = 0;
     }
 });
 
@@ -1074,7 +1117,7 @@ window.addEventListener('keydown', (event) => {
     if (event.code === 'Space') {
         event.preventDefault();
 
-        if (grounded && !event.repeat) {
+        if (playerAlive && grounded && !event.repeat) {
             verticalVelocity =
                 movementSettings.jumpSpeed;
 
@@ -1314,6 +1357,44 @@ function updateCharacterAnimation(delta) {
 const bots = [];
 const botHitboxes = [];
 
+// Combat settings
+let combatMode = false;
+let difficulty = 1;
+
+let playerHealth = 100;
+let playerDeaths = 0;
+let playerAlive = true;
+let playerRespawnTimer = 0;
+let damageFlashTimer = 0;
+let spawnProtection = 0;
+
+const difficulties = [
+    {
+        name: 'Easy',
+        accuracy: 0.15,
+        fireInterval: 1.2,
+        damage: 8,
+        reactionTime: 0.8,
+        speedMultiplier: 0.8
+    },
+    {
+        name: 'Normal',
+        accuracy: 0.35,
+        fireInterval: 0.7,
+        damage: 12,
+        reactionTime: 0.45,
+        speedMultiplier: 1
+    },
+    {
+        name: 'Hard',
+        accuracy: 0.60,
+        fireInterval: 0.4,
+        damage: 18,
+        reactionTime: 0.2,
+        speedMultiplier: 1.15
+    }
+];
+
 const botSettings = {
     count: 5,
     health: 100,
@@ -1400,6 +1481,42 @@ function createBot(x, z) {
         0x333333, 'body'
     );
 
+    // Enemy weapon
+    bot.weapon = new THREE.Group();
+    
+    const gunBody = new THREE.Mesh(
+        new THREE.BoxGeometry(0.09, 0.12, 0.45),
+        new THREE.MeshStandardMaterial({
+            color: 0x222222
+        })
+    );
+    
+    bot.weapon.add(gunBody);
+    
+    const gunBarrel = new THREE.Mesh(
+        new THREE.BoxGeometry(0.045, 0.045, 0.30),
+        new THREE.MeshStandardMaterial({
+            color: 0x333333
+        })
+    );
+    
+    gunBarrel.position.z = -0.30;
+    bot.weapon.add(gunBarrel);
+    
+    bot.weapon.position.set(
+        0.29, 1.35, -0.30
+    );
+    
+    bot.group.add(bot.weapon);
+    
+    bot.muzzle = new THREE.Object3D();
+    bot.muzzle.position.set(0, 0, -0.46);
+    bot.weapon.add(bot.muzzle);
+    
+    bot.fireTimer = Math.random() * 2;
+    bot.reactionTimer = 0;
+    bot.weapon.visible = combatMode;
+    
     bots.push(bot);
 
     chooseBotDirection(bot);
@@ -1408,7 +1525,10 @@ function createBot(x, z) {
 }
 
 // Random movement direction
+
 function chooseBotDirection(bot) {
+    const settings = difficulties[difficulty];
+
     const angle = Math.random() * Math.PI * 2;
 
     bot.direction.set(
@@ -1423,6 +1543,56 @@ function chooseBotDirection(bot) {
     bot.speed = Math.random() < 0.35
         ? botSettings.runSpeed
         : botSettings.walkSpeed;
+
+    if (!combatMode || !playerAlive) {
+        return;
+    }
+
+    const towardPlayer = new THREE.Vector3(
+        player.position.x - bot.group.position.x,
+        0,
+        player.position.z - bot.group.position.z
+    );
+
+    const distance = towardPlayer.length();
+
+    towardPlayer.normalize();
+
+    const sideways = new THREE.Vector3(
+        -towardPlayer.z,
+        0,
+        towardPlayer.x
+    );
+
+    const side = Math.random() < 0.5 ? -1 : 1;
+
+    // Approach when far away
+    if (distance > 12) {
+        bot.direction.copy(towardPlayer);
+
+    // Retreat when too close
+    } else if (distance < 4) {
+        bot.direction.copy(towardPlayer)
+            .multiplyScalar(-1);
+
+    // Strafe during combat
+    } else {
+        bot.direction.copy(sideways)
+            .multiplyScalar(side);
+
+        bot.direction.addScaledVector(
+            towardPlayer,
+            Math.random() * 0.6 - 0.3
+        );
+    }
+
+    bot.direction.normalize();
+
+    bot.speed *= settings.speedMultiplier;
+
+    bot.directionTimer =
+        settings.reactionTime +
+        Math.random() * 0.6;
 }
 
 // Bot collision detection
@@ -1580,18 +1750,19 @@ function updateBots(delta) {
         bot.leftArm.rotation.x =
             THREE.MathUtils.lerp(
                 bot.leftArm.rotation.x,
-                -swing * 0.6,
+                combatMode ? -0.9 : -swing * 0.6,
                 smooth
             );
 
         bot.rightArm.rotation.x =
             THREE.MathUtils.lerp(
                 bot.rightArm.rotation.x,
-                swing * 0.6,
+                combatMode ? -1.1 : swing * 0.6,
                 smooth
             );
 
         bot.group.updateMatrixWorld(true);
+        updateBotCombat(bot, delta);
     }
 }
 
@@ -1610,6 +1781,12 @@ function damageBot(bot, partType) {
     }
 
     bot.health -= damage;
+    
+    // React to incoming fire
+    if (combatMode) {
+        chooseBotDirection(bot);
+        bot.directionTimer = 0.25 + Math.random() * 0.3;
+    }
 
     hitmarkerTimer = 0.15;
 
@@ -1657,6 +1834,205 @@ function respawnBot(bot) {
     // Try again shortly if no safe position exists
     bot.respawnTimer = 0.25;
 }
+
+// Enemy combat system
+const enemyRay = new THREE.Raycaster();
+
+function updateBotCombat(bot, delta) {
+    bot.weapon.visible = combatMode;
+
+    if (!combatMode || !playerAlive) {
+        bot.reactionTimer = 0;
+        return;
+    }
+
+    const settings = difficulties[difficulty];
+
+    bot.fireTimer -= delta;
+
+    const start = new THREE.Vector3();
+    bot.muzzle.getWorldPosition(start);
+
+    const target = player.position.clone();
+    target.y += 1.25;
+
+    const direction = target.clone().sub(start);
+    const distance = direction.length();
+
+    if (distance > 25 || distance < 0.01) {
+        bot.reactionTimer = 0;
+        return;
+    }
+
+    direction.normalize();
+
+    // Check line of sight
+    enemyRay.set(start, direction);
+    enemyRay.far = distance;
+
+    const obstacles = enemyRay.intersectObjects([
+        ...colliders
+            .filter(c => c.mesh.userData.active)
+            .map(c => c.mesh)
+    ]);
+
+    if (obstacles.length > 0) {
+        bot.reactionTimer = 0;
+        return;
+    }
+
+    bot.reactionTimer += delta;
+
+    if (
+        bot.fireTimer > 0 ||
+        bot.reactionTimer < settings.reactionTime
+    ) {
+        return;
+    }
+
+    bot.fireTimer =
+        settings.fireInterval *
+        (0.8 + Math.random() * 0.4);
+
+    let accuracy = settings.accuracy;
+
+    // Moving players are harder to hit
+    if (movementSpeed > 2) {
+        accuracy *= 0.7;
+    }
+
+    if (!grounded) {
+        accuracy *= 0.7;
+    }
+
+    // Distance affects accuracy
+    accuracy *= Math.max(
+        0.35,
+        1 - distance / 40
+    );
+
+    const hit = Math.random() < accuracy;
+
+    const end = target.clone();
+
+    if (hit) {
+        damagePlayer(settings.damage);
+    } else {
+        const missAngle =
+            Math.random() * Math.PI * 2;
+
+        const missDistance =
+            0.8 + Math.random() * 1.5;
+
+        end.x += Math.cos(missAngle) *
+            missDistance;
+
+        end.z += Math.sin(missAngle) *
+            missDistance;
+
+        end.y += Math.random() - 0.5;
+    }
+
+    createTracer(start, end, 0xff4444);
+}
+
+// Damage the player
+function damagePlayer(amount) {
+    if (!playerAlive || spawnProtection > 0) {
+        return;
+    }
+
+    playerHealth = Math.max(
+        0,
+        playerHealth - amount
+    );
+
+    damageFlashTimer = 0.2;
+
+    if (playerHealth <= 0) {
+        playerAlive = false;
+        playerDeaths++;
+
+        playerRespawnTimer = 3;
+
+        firing = false;
+        aiming = false;
+        reloading = false;
+        reloadTimer = 0;
+
+        velocity.set(0, 0, 0);
+        verticalVelocity = 0;
+    }
+}
+
+// Respawn the player
+function respawnPlayer() {
+    player.position.set(0, 0, 8);
+
+    playerHealth = 100;
+    playerAlive = true;
+
+    velocity.set(0, 0, 0);
+    verticalVelocity = 0;
+    movementSpeed = 0;
+    grounded = true;
+
+    yaw = 0;
+    pitch = 0;
+    bodyYaw = 0;
+
+    player.rotation.y = 0;
+
+    spawnProtection = 2;
+
+    ammo = weaponSettings.magazineSize;
+    reserveAmmo = weaponSettings.reserve;
+
+    reloading = false;
+    reloadTimer = 0;
+    fireCooldown = 0;
+    firing = false;
+}
+
+// Update player combat state
+function updatePlayerCombat(delta) {
+    spawnProtection = Math.max(
+        0,
+        spawnProtection - delta
+    );
+
+    damageFlashTimer = Math.max(
+        0,
+        damageFlashTimer - delta
+    );
+
+    damageOverlay.style.opacity =
+        damageFlashTimer > 0
+            ? damageFlashTimer * 2
+            : 0;
+
+    if (!playerAlive) {
+        playerRespawnTimer -= delta;
+
+        if (playerRespawnTimer <= 0) {
+            respawnPlayer();
+        }
+    }
+}
+
+// Damage overlay
+const damageOverlay = document.createElement('div');
+
+Object.assign(damageOverlay.style, {
+    position: 'fixed',
+    inset: '0',
+    background: 'radial-gradient(transparent, red)',
+    pointerEvents: 'none',
+    opacity: '0',
+    zIndex: '5'
+});
+
+document.body.appendChild(damageOverlay);
 
 // Spawn initial bots
 createBot(-6, -3);
@@ -1797,8 +2173,13 @@ function animate() {
         clock.getDelta(), 0.05
     );
 
-    updateMovement(delta);
-    updatePhysics(delta);
+    updatePlayerCombat(delta);
+
+    if (playerAlive) {
+        updateMovement(delta);
+        updatePhysics(delta);
+    }
+
     updateCharacterAnimation(delta);
     updateCamera(delta);
     updateBots(delta);
@@ -1811,15 +2192,44 @@ function animate() {
         renderer.domElement;
 
     hud.innerHTML =
-        'RunLab - Movement Test' +
+        'RunLab - Combat Test' +
+
+        '<br>Training: ' +
+            (combatMode ? 'COMBAT' : 'PASSIVE') +
+
+        '<br>Difficulty: ' +
+            difficulties[difficulty].name +
+
+        '<br>Health: ' +
+            playerHealth + ' / 100' +
+
+        '<br>Player: ' +
+            (!playerAlive
+                ? 'Respawning (' +
+                    Math.max(
+                        0, playerRespawnTimer
+                    ).toFixed(1) + 's)'
+                : spawnProtection > 0
+                    ? 'Protected'
+                    : 'Alive') +
+
+        '<br>Deaths: ' + playerDeaths +
+
         '<br>Weapon: ' + weaponSettings.name +
+
         '<br>Mode: ' +
-            (weaponSettings.automatic ? 'AUTO' : 'SEMI') +
-        '<br>Aiming: ' + (aiming ? 'YES' : 'NO') +
+            (weaponSettings.automatic
+                ? 'AUTO'
+                : 'SEMI') +
+
+        '<br>Aiming: ' +
+            (aiming ? 'YES' : 'NO') +
+
         '<br>Ammo: ' +
             (unlimitedAmmo
                 ? 'Unlimited'
                 : ammo + ' / ' + reserveAmmo) +
+
         '<br>Status: ' +
             (reloading
                 ? 'Reloading (' +
@@ -1827,34 +2237,39 @@ function animate() {
                 : ammo === 0 && !unlimitedAmmo
                     ? 'EMPTY - Press R'
                     : 'Ready') +
+
         '<br>Movement: ' + movementState +
+
         '<br>Speed: ' +
             movementSpeed.toFixed(2) + ' m/s' +
-        '<br>Grounded: ' +
-            (grounded ? 'YES' : 'NO') +
-        '<br>Height: ' +
-            player.position.y.toFixed(2) +
+
         '<br>Shots fired: ' + shots +
         '<br>Hits: ' + totalHits +
         '<br>Kills: ' + kills +
         '<br>Bot kills: ' + botKills +
         '<br>Headshots: ' + headshots +
+
         '<br>Active bots: ' +
             bots.filter(bot => bot.active).length +
             ' / ' + bots.length +
+
         '<br>Accuracy: ' +
             (shots > 0
                 ? (totalHits / shots * 100).toFixed(1)
                 : '0.0') + '%' +
+
         '<br>Audio: ' +
             (audioContext
                 ? audioContext.state
                 : 'Not initialized') +
+
         '<br>Mouse locked: ' +
             (locked ? 'YES' : 'NO') +
+
         '<br>WASD | Shift | Space | Q | R' +
         '<br>1: Rifle | 2: SMG | 3: Pistol' +
-        '<br>U: Unlimited Ammo | T: Reset Stats';
+        '<br>U: Unlimited Ammo | T: Reset Stats' +
+        '<br>B: Combat | N: Difficulty | H: Heal';
 
     renderer.render(scene, camera);
 }
@@ -1873,6 +2288,7 @@ window.addEventListener('resize', () => {
         window.innerHeight
     );
 });
+
 
 
 
