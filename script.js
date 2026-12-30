@@ -727,19 +727,26 @@ function animate() {
     const locked =
         document.pointerLockElement === renderer.domElement;
 
+    
     hud.innerHTML =
-        'RunLab - Technical Test<br>' +
-        'Mouse locked: ' + (locked ? 'YES' : 'NO') +
+        'RunLab - Weapon Test<br>' +
+        'Weapon: ' + weaponSettings.name +
+        '<br>Ammo: ' + ammo + ' / ' + reserveAmmo +
+        '<br>Status: ' +
+            (reloading
+                ? 'Reloading (' + reloadTimer.toFixed(1) + 's)'
+                : ammo === 0
+                    ? 'EMPTY - Press R'
+                    : 'Ready') +
         '<br>Shots fired: ' + shots +
         '<br>Hits: ' + totalHits +
         '<br>Accuracy: ' +
             (shots > 0
                 ? (totalHits / shots * 100).toFixed(1)
                 : '0.0') + '%' +
-        '<br>WASD to move | Shift to sprint' +
-        '<br>Click to capture mouse';
+        '<br>Mouse locked: ' + (locked ? 'YES' : 'NO') +
+        '<br>WASD | Shift | Space | Q | R';
 
-    renderer.render(scene, camera);
 }
 
 animate();
