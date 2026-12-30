@@ -62,6 +62,10 @@ function createBox(x, z, width, height, depth, color) {
     );
 
     box.position.set(x, height / 2, z);
+
+    // Identify colored boxes as targets
+    box.userData.isTarget = color !== 0xaaaaaa;
+
     scene.add(box);
 
     box.updateMatrixWorld(true);
@@ -170,9 +174,13 @@ function shoot() {
 
     if (hits.length > 0) {
         const hit = hits[0];
+    
+        // Only count successful target hits
+        if (hit.object.userData.isTarget) {
+            totalHits++;
+        }
 
-        totalHits++;
-
+        // Show bullet impacts on all surfaces
         createHitMarker(hit.point);
     }
 }
