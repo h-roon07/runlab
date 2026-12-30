@@ -65,6 +65,11 @@ function createBox(x, z, width, height, depth, color) {
 
     // Identify colored boxes as targets
     box.userData.isTarget = color !== 0xaaaaaa;
+    box.userData.health = 100;
+    box.userData.maxHealth = 100;
+    box.userData.active = true;
+    box.userData.respawnTimer = 0;
+    box.userData.originalColor = color;
 
     scene.add(box);
 
@@ -240,6 +245,11 @@ const shootingRay = new THREE.Raycaster();
 const screenCenter = new THREE.Vector2(0, 0);
 
 let totalHits = 0;
+let kills = 0;
+let unlimitedAmmo = false;
+let hitmarkerTimer = 0;
+
+const weaponDamage = [25, 20, 35];
 const hitMarkers = [];
 
 // Weapon configurations
@@ -431,36 +441,36 @@ function updateTracers(delta) {
 }
 
 function shoot() {
-    // Prevent invalid shots
     if (reloading || ammo <= 0 || fireCooldown > 0) {
         return;
     }
 
-    ammo--;
+    if (!unlimitedAmmo) {
+        ammo--;
+    }
+
     shots++;
 
     fireCooldown = 60 / weaponSettings.fireRate;
 
     showMuzzleFlash();
+    playShotSound();
 
-    // Update world positions
     camera.updateMatrixWorld(true);
     player.updateMatrixWorld(true);
 
-    // Shoot from center of screen
-    // Calculate bullet spread
     const spread = aiming
         ? weaponSettings.aimSpread
         : weaponSettings.hipSpread;
-    
+
     const angle = Math.random() * Math.PI * 2;
     const radius = Math.sqrt(Math.random()) * spread;
-    
+
     const shotDirection = new THREE.Vector2(
         Math.cos(angle) * radius,
         Math.sin(angle) * radius
     );
-    
+
     shootingRay.setFromCamera(
         shotDirection,
         camera
@@ -470,10 +480,11 @@ function shoot() {
 
     const hits = shootingRay.intersectObjects([
         ground,
-        ...colliders.map(c => c.mesh)
+        ...colliders
+            .filter(c => c.mesh.userData.active)
+            .map(c => c.mesh)
     ]);
 
-    // Default endpoint if nothing is hit
     let endPoint = shootingRay.ray.at(
         200,
         new THREE.Vector3()
@@ -484,21 +495,79 @@ function shoot() {
 
         endPoint = hit.point.clone();
 
-        // Only count actual targets
         if (hit.object.userData.isTarget) {
             totalHits++;
+
+            damageTarget(hit.object);
+            playHitSound();
         }
 
         createHitMarker(hit.point);
     }
 
-    // Get muzzle position in the world
     const muzzlePosition = new THREE.Vector3();
+
     muzzle.getWorldPosition(muzzlePosition);
 
-    // Create bullet tracer
     createTracer(muzzlePosition, endPoint);
+
     applyRecoil();
+}
+
+// Target damage
+function damageTarget(target) {
+    if (!target.userData.active) return;
+
+    target.userData.health -=
+        weaponDamage[currentWeapon];
+
+    hitmarkerTimer = 0.15;
+
+    if (target.userData.health <= 0) {
+        kills++;
+
+        target.userData.active = false;
+        target.userData.respawnTimer = 2;
+
+        target.visible = false;
+    }
+}
+
+// Target respawning
+function updateTargets(delta) {
+    for (const collider of colliders) {
+        const target = collider.mesh;
+
+        if (!target.userData.isTarget) continue;
+
+        if (!target.userData.active) {
+            target.userData.respawnTimer -= delta;
+
+            if (target.userData.respawnTimer <= 0) {
+                target.userData.health =
+                    target.userData.maxHealth;
+
+                target.userData.active = true;
+                target.visible = true;
+            }
+        }
+    }
+}
+
+// Hitmarker feedback
+function updateHitmarker(delta) {
+    hitmarkerTimer = Math.max(
+        0, hitmarkerTimer - delta
+    );
+
+    const crosshair =
+        document.getElementById('crosshair');
+
+    crosshair.textContent =
+        hitmarkerTimer > 0 ? '×' : '+';
+
+    crosshair.style.color =
+        hitmarkerTimer > 0 ? '#ff4444' : 'white';
 }
 
 // Create visible bullet impact
@@ -563,6 +632,98 @@ window.addEventListener('keydown', (event) => {
     }
 });
 
+// Audio system
+let audioContext = null;
+
+function initializeAudio() {
+    if (!audioContext) {
+        const AudioClass =
+            window.AudioContext ||
+            window.webkitAudioContext;
+
+        if (!AudioClass) return;
+
+        audioContext = new AudioClass();
+    }
+
+    if (audioContext.state === 'suspended') {
+        audioContext.resume().catch(() => {});
+    }
+}
+
+window.addEventListener(
+    'mousedown',
+    initializeAudio
+);
+
+// Temporary shooting sound
+function playShotSound() {
+    if (!audioContext) return;
+
+    const duration = 0.08;
+
+    const buffer = audioContext.createBuffer(
+        1,
+        Math.floor(
+            audioContext.sampleRate * duration
+        ),
+        audioContext.sampleRate
+    );
+
+    const data = buffer.getChannelData(0);
+
+    for (let i = 0; i < data.length; i++) {
+        data[i] =
+            (Math.random() * 2 - 1) *
+            Math.exp(-i / (data.length * 0.15));
+    }
+
+    const source =
+        audioContext.createBufferSource();
+
+    source.buffer = buffer;
+
+    const gain = audioContext.createGain();
+    gain.gain.value = 0.12;
+
+    source.connect(gain);
+    gain.connect(audioContext.destination);
+
+    source.start();
+}
+
+// Temporary hit sound
+function playHitSound() {
+    if (!audioContext) return;
+
+    const oscillator =
+        audioContext.createOscillator();
+
+    const gain = audioContext.createGain();
+
+    oscillator.type = 'sine';
+    oscillator.frequency.value = 900;
+
+    gain.gain.setValueAtTime(
+        0.07,
+        audioContext.currentTime
+    );
+
+    gain.gain.exponentialRampToValueAtTime(
+        0.001,
+        audioContext.currentTime + 0.06
+    );
+
+    oscillator.connect(gain);
+    gain.connect(audioContext.destination);
+
+    oscillator.start();
+
+    oscillator.stop(
+        audioContext.currentTime + 0.06
+    );
+}
+
 // Shooting controls
 renderer.domElement.addEventListener('mousedown', (event) => {
     if (event.button === 0) {
@@ -584,6 +745,37 @@ window.addEventListener('blur', () => {
 document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
         firing = false;
+    }
+});
+
+// Practice controls
+window.addEventListener('keydown', (event) => {
+    if (event.repeat) return;
+
+    // Toggle unlimited ammunition
+    if (event.code === 'KeyU') {
+        unlimitedAmmo = !unlimitedAmmo;
+
+        if (unlimitedAmmo) {
+            ammo = weaponSettings.magazineSize;
+            reloading = false;
+            reloadTimer = 0;
+        }
+    }
+
+    // Reset practice statistics
+    if (event.code === 'KeyT') {
+        shots = 0;
+        totalHits = 0;
+        kills = 0;
+
+        for (const marker of hitMarkers) {
+            scene.remove(marker);
+            marker.geometry.dispose();
+            marker.material.dispose();
+        }
+
+        hitMarkers.length = 0;
     }
 });
 
@@ -672,6 +864,8 @@ function canMoveTo(x, z) {
 
     // Check solid objects
     for (const collider of colliders) {
+        if (!collider.mesh.userData.active) continue;
+    
         if (bounds.intersectsBox(collider.bounds)) {
             return false;
         }
@@ -867,7 +1061,9 @@ function updateCamera(delta) {
 
     const hits = raycaster.intersectObjects([
         ground,
-        ...colliders.map(c => c.mesh)
+        ...colliders
+            .filter(c => c.mesh.userData.active)
+            .map(c => c.mesh)
     ]);
 
     // Bring camera closer if obstructed
@@ -893,6 +1089,8 @@ function animate() {
     updatePhysics(delta);
     updateCamera(delta);
     updateWeapon(delta);
+    updateTargets(delta);
+    updateHitmarker(delta);
 
     const locked =
         document.pointerLockElement === renderer.domElement;
@@ -903,7 +1101,10 @@ function animate() {
         '<br>Mode: ' +
             (weaponSettings.automatic ? 'AUTO' : 'SEMI') +
         '<br>Aiming: ' + (aiming ? 'YES' : 'NO') +
-        '<br>Ammo: ' + ammo + ' / ' + reserveAmmo +
+        '<br>Ammo: ' +
+            (unlimitedAmmo
+                ? 'Unlimited'
+                : ammo + ' / ' + reserveAmmo) +
         '<br>Status: ' +
             (reloading
                 ? 'Reloading (' + reloadTimer.toFixed(1) + 's)'
@@ -912,13 +1113,15 @@ function animate() {
                     : 'Ready') +
         '<br>Shots fired: ' + shots +
         '<br>Hits: ' + totalHits +
+        '<br>Kills: ' + kills +
         '<br>Accuracy: ' +
             (shots > 0
                 ? (totalHits / shots * 100).toFixed(1)
                 : '0.0') + '%' +
         '<br>Mouse locked: ' + (locked ? 'YES' : 'NO') +
         '<br>WASD | Shift | Space | Q | R' +
-        '<br>1: Rifle | 2: SMG | 3: Pistol';
+        '<br>1: Rifle | 2: SMG | 3: Pistol' +
+        '<br>U: Unlimited Ammo | T: Reset Stats';
 
     renderer.render(scene, camera);
 }
