@@ -145,10 +145,66 @@ let shots = 0;
 const sensitivity = 0.002;
 const hud = document.getElementById('hud');
 
+// Shooting system
+const shootingRay = new THREE.Raycaster();
+const screenCenter = new THREE.Vector2(0, 0);
+
+let totalHits = 0;
+const hitMarkers = [];
+
+function shoot() {
+    shots++;
+
+    // Update camera before shooting
+    camera.updateMatrixWorld(true);
+
+    // Shoot from center of screen
+    shootingRay.setFromCamera(screenCenter, camera);
+    shootingRay.far = 200;
+
+    // Check for objects in the shooting path
+    const hits = shootingRay.intersectObjects([
+        ground,
+        ...colliders.map(c => c.mesh)
+    ]);
+
+    if (hits.length > 0) {
+        const hit = hits[0];
+
+        totalHits++;
+
+        createHitMarker(hit.point);
+    }
+}
+
+// Create visible bullet impact
+function createHitMarker(position) {
+    const marker = new THREE.Mesh(
+        new THREE.SphereGeometry(0.035, 8, 8),
+        new THREE.MeshBasicMaterial({
+            color: 0xffdd00
+        })
+    );
+
+    marker.position.copy(position);
+    scene.add(marker);
+
+    hitMarkers.push(marker);
+
+    // Limit number of visible impacts
+    if (hitMarkers.length > 100) {
+        const oldest = hitMarkers.shift();
+
+        scene.remove(oldest);
+        oldest.geometry.dispose();
+        oldest.material.dispose();
+    }
+}
+
 // Register clicks independently
 renderer.domElement.addEventListener('pointerdown', (event) => {
     if (event.button === 0) {
-        shots++;
+        shoot();
     }
 });
 
@@ -428,7 +484,12 @@ function animate() {
     hud.innerHTML =
         'RunLab - Technical Test<br>' +
         'Mouse locked: ' + (locked ? 'YES' : 'NO') +
-        '<br>Clicks: ' + shots +
+        '<br>Shots fired: ' + shots +
+        '<br>Hits: ' + totalHits +
+        '<br>Accuracy: ' +
+            (shots > 0
+                ? (totalHits / shots * 100).toFixed(1)
+                : '0.0') + '%' +
         '<br>WASD to move | Shift to sprint' +
         '<br>Click to capture mouse';
 
