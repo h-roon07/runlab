@@ -110,29 +110,43 @@ function bodyPart(w, h, d, x, y, z, color) {
 
     part.position.set(x, y, z);
     player.add(part);
+
+    return part;
 }
 
 // Head
-bodyPart(0.24, 0.28, 0.24,
-    0, 1.65, 0, 0xc49a80);
+const head = bodyPart(
+    0.24, 0.28, 0.24,
+    0, 1.65, 0, 0xc49a80
+);
 
 // Torso
-bodyPart(0.45, 0.55, 0.25,
-    0, 1.23, 0, 0x252525);
+const torso = bodyPart(
+    0.45, 0.55, 0.25,
+    0, 1.23, 0, 0x252525
+);
 
 // Arms
-bodyPart(0.14, 0.55, 0.15,
-    -0.30, 1.20, 0, 0x252525);
+const leftArm = bodyPart(
+    0.14, 0.55, 0.15,
+    -0.30, 1.20, 0, 0x252525
+);
 
-bodyPart(0.14, 0.55, 0.15,
-    0.30, 1.20, 0, 0x252525);
+const rightArm = bodyPart(
+    0.14, 0.55, 0.15,
+    0.30, 1.20, 0, 0x252525
+);
 
 // Legs
-bodyPart(0.19, 0.90, 0.20,
-    -0.12, 0.45, 0, 0x333333);
+const leftLeg = bodyPart(
+    0.19, 0.90, 0.20,
+    -0.12, 0.45, 0, 0x333333
+);
 
-bodyPart(0.19, 0.90, 0.20,
-    0.12, 0.45, 0, 0x333333);
+const rightLeg = bodyPart(
+    0.19, 0.90, 0.20,
+    0.12, 0.45, 0, 0x333333
+);
 
 // Weapon model
 const weapon = new THREE.Group();
@@ -1143,6 +1157,145 @@ function updatePhysics(delta) {
     updateMovementState();
 }
 
+// Character animation system
+let animationTime = 0;
+let animationBlend = 0;
+let bodyYaw = 0;
+let bodyBob = 0;
+let weaponBob = 0;
+
+function updateCharacterAnimation(delta) {
+    const smooth = 1 - Math.exp(-12 * delta);
+
+    const moving =
+        movementSpeed > 0.1 && grounded;
+
+    const speedRatio = THREE.MathUtils.clamp(
+        movementSpeed / movementSettings.sprintSpeed,
+        0,
+        1
+    );
+
+    animationBlend = THREE.MathUtils.lerp(
+        animationBlend,
+        moving ? 1 : 0,
+        smooth
+    );
+
+    const animationRate =
+        5 + speedRatio * 9;
+
+    animationTime += delta * animationRate;
+
+    const swingAmount =
+        (0.25 + speedRatio * 0.55) *
+        animationBlend;
+
+    const legSwing =
+        Math.sin(animationTime) * swingAmount;
+
+    const armSwing =
+        legSwing * 0.65;
+
+    let leftLegAngle = legSwing;
+    let rightLegAngle = -legSwing;
+
+    let leftArmAngle = -armSwing;
+    let rightArmAngle = armSwing;
+
+    // Keep arms raised while aiming
+    if (aiming || firing) {
+        leftArmAngle = -0.9;
+        rightArmAngle = -1.1;
+    }
+
+    // Jumping and falling pose
+    if (!grounded) {
+        leftLegAngle = -0.25;
+        rightLegAngle = 0.35;
+
+        if (!aiming && !firing) {
+            leftArmAngle = -0.3;
+            rightArmAngle = -0.3;
+        }
+    }
+
+    leftLeg.rotation.x = THREE.MathUtils.lerp(
+        leftLeg.rotation.x,
+        leftLegAngle,
+        smooth
+    );
+
+    rightLeg.rotation.x = THREE.MathUtils.lerp(
+        rightLeg.rotation.x,
+        rightLegAngle,
+        smooth
+    );
+
+    leftArm.rotation.x = THREE.MathUtils.lerp(
+        leftArm.rotation.x,
+        leftArmAngle,
+        smooth
+    );
+
+    rightArm.rotation.x = THREE.MathUtils.lerp(
+        rightArm.rotation.x,
+        rightArmAngle,
+        smooth
+    );
+
+    // Lean forward while sprinting
+    const lean = sprinting ? 0.15 : 0;
+
+    torso.rotation.x = THREE.MathUtils.lerp(
+        torso.rotation.x,
+        lean,
+        smooth
+    );
+
+    // Walking and running bob
+    const desiredBob = grounded
+        ? Math.abs(Math.sin(animationTime)) *
+            0.035 * animationBlend
+        : 0;
+
+    bodyBob = THREE.MathUtils.lerp(
+        bodyBob,
+        desiredBob,
+        smooth
+    );
+
+    head.position.y = 1.65 + bodyBob;
+    torso.position.y = 1.23 + bodyBob;
+
+    leftArm.position.y = 1.20 + bodyBob;
+    rightArm.position.y = 1.20 + bodyBob;
+
+    // Weapon movement
+    const desiredWeaponBob = aiming
+        ? 0
+        : bodyBob;
+
+    weaponBob = THREE.MathUtils.lerp(
+        weaponBob,
+        desiredWeaponBob,
+        smooth
+    );
+
+    weapon.position.y = 1.35 + weaponBob;
+
+    // Smooth character rotation
+    const angleDifference = Math.atan2(
+        Math.sin(yaw - bodyYaw),
+        Math.cos(yaw - bodyYaw)
+    );
+
+    bodyYaw += angleDifference *
+        (1 - Math.exp(-25 * delta));
+
+    player.rotation.y = bodyYaw;
+}
+
 // Third-person camera settings
 let aiming = false;
 
@@ -1219,10 +1372,9 @@ function updateCamera(delta) {
 
     camera.updateProjectionMatrix();
 
-    player.rotation.y = yaw;
-    
-    // Weapon follows vertical aim
+    // Weapon follows camera independently
     weapon.rotation.x = pitch;
+    weapon.rotation.y = yaw - bodyYaw;
 
     const offset = new THREE.Vector3(
         cameraShoulder, 0, cameraDistance
@@ -1236,7 +1388,8 @@ function updateCamera(delta) {
 
     // Camera pivot
     const pivot = player.position.clone();
-    pivot.y += cameraHeight;
+    pivot.y += cameraHeight +
+        bodyBob * (aiming ? 0.1 : 0.4);
 
     // Check for walls behind the player
     const rayDirection = offset.clone().normalize();
@@ -1277,6 +1430,7 @@ function animate() {
 
     updateMovement(delta);
     updatePhysics(delta);
+    updateCharacterAnimation(delta);
     updateCamera(delta);
     updateWeapon(delta);
     updateTargets(delta);
