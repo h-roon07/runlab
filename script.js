@@ -176,6 +176,39 @@ const muzzle = new THREE.Object3D();
 muzzle.position.set(0, 0.025, -0.55);
 weapon.add(muzzle);
 
+// Muzzle flash
+const muzzleFlash = new THREE.Mesh(
+    new THREE.SphereGeometry(0.09, 8, 8),
+    new THREE.MeshBasicMaterial({
+        color: 0xffcc33
+    })
+);
+
+muzzle.add(muzzleFlash);
+muzzleFlash.visible = false;
+
+const muzzleLight = new THREE.PointLight(
+    0xffaa33, 3, 3
+);
+
+muzzle.add(muzzleLight);
+muzzleLight.visible = false;
+
+let flashTimer = 0;
+
+function showMuzzleFlash() {
+    muzzleFlash.visible = true;
+    muzzleLight.visible = true;
+    flashTimer = 0.045;
+}
+
+function updateMuzzleFlash(delta) {
+    flashTimer = Math.max(0, flashTimer - delta);
+
+    muzzleFlash.visible = flashTimer > 0;
+    muzzleLight.visible = flashTimer > 0;
+}
+
 // Keyboard controls
 const keys = {};
 
@@ -209,33 +242,118 @@ const screenCenter = new THREE.Vector2(0, 0);
 let totalHits = 0;
 const hitMarkers = [];
 
+// Weapon settings
+const weaponSettings = {
+    name: 'Test Rifle',
+    magazineSize: 30,
+    fireRate: 600,
+    reloadTime: 2.0,
+    automatic: true
+};
+
+// Weapon state
+let ammo = weaponSettings.magazineSize;
+let reserveAmmo = 270;
+
+let reloading = false;
+let reloadTimer = 0;
+
+let firing = false;
+let fireCooldown = 0;
+
+// Bullet tracers
+const tracers = [];
+
+function createTracer(start, end) {
+    const geometry = new THREE.BufferGeometry()
+        .setFromPoints([start, end]);
+
+    const material = new THREE.LineBasicMaterial({
+        color: 0xffdd66,
+        transparent: true,
+        opacity: 0.85
+    });
+
+    const tracer = new THREE.Line(
+        geometry, material
+    );
+
+    scene.add(tracer);
+
+    tracers.push({
+        mesh: tracer,
+        life: 0.07
+    });
+}
+
+function updateTracers(delta) {
+    for (let i = tracers.length - 1; i >= 0; i--) {
+        const tracer = tracers[i];
+
+        tracer.life -= delta;
+
+        if (tracer.life <= 0) {
+            scene.remove(tracer.mesh);
+
+            tracer.mesh.geometry.dispose();
+            tracer.mesh.material.dispose();
+
+            tracers.splice(i, 1);
+        }
+    }
+}
+
 function shoot() {
+    // Prevent invalid shots
+    if (reloading || ammo <= 0 || fireCooldown > 0) {
+        return;
+    }
+
+    ammo--;
     shots++;
 
-    // Update camera before shooting
+    fireCooldown = 60 / weaponSettings.fireRate;
+
+    showMuzzleFlash();
+
+    // Update world positions
     camera.updateMatrixWorld(true);
+    player.updateMatrixWorld(true);
 
     // Shoot from center of screen
     shootingRay.setFromCamera(screenCenter, camera);
     shootingRay.far = 200;
 
-    // Check for objects in the shooting path
     const hits = shootingRay.intersectObjects([
         ground,
         ...colliders.map(c => c.mesh)
     ]);
 
+    // Default endpoint if nothing is hit
+    let endPoint = shootingRay.ray.at(
+        200,
+        new THREE.Vector3()
+    );
+
     if (hits.length > 0) {
         const hit = hits[0];
-    
-        // Only count successful target hits
+
+        endPoint = hit.point.clone();
+
+        // Only count actual targets
         if (hit.object.userData.isTarget) {
             totalHits++;
         }
 
-        // Show bullet impacts on all surfaces
         createHitMarker(hit.point);
     }
+
+    // Get muzzle position in the world
+    const muzzlePosition = new THREE.Vector3();
+    muzzle.getWorldPosition(muzzlePosition);
+
+    // Create bullet tracer
+    createTracer(muzzlePosition, endPoint);
 }
 
 // Create visible bullet impact
@@ -262,12 +380,82 @@ function createHitMarker(position) {
     }
 }
 
-// Register clicks independently
+// Reloading
+function startReload() {
+    if (reloading) return;
+    if (ammo === weaponSettings.magazineSize) return;
+    if (reserveAmmo <= 0) return;
+
+    reloading = true;
+    reloadTimer = weaponSettings.reloadTime;
+}
+
+function updateReload(delta) {
+    if (!reloading) return;
+
+    reloadTimer -= delta;
+
+    if (reloadTimer <= 0) {
+        const needed =
+            weaponSettings.magazineSize - ammo;
+
+        const amount = Math.min(
+            needed, reserveAmmo
+        );
+
+        ammo += amount;
+        reserveAmmo -= amount;
+
+        reloading = false;
+        reloadTimer = 0;
+    }
+}
+
+// Reload with R
+window.addEventListener('keydown', (event) => {
+    if (event.code === 'KeyR' && !event.repeat) {
+        startReload();
+    }
+});
+
+// Shooting controls
 renderer.domElement.addEventListener('mousedown', (event) => {
     if (event.button === 0) {
+        firing = true;
         shoot();
     }
 });
+
+window.addEventListener('mouseup', (event) => {
+    if (event.button === 0) {
+        firing = false;
+    }
+});
+
+window.addEventListener('blur', () => {
+    firing = false;
+});
+
+document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+        firing = false;
+    }
+});
+
+// Update weapon system
+function updateWeapon(delta) {
+    fireCooldown = Math.max(
+        0, fireCooldown - delta
+    );
+
+    updateReload(delta);
+    updateMuzzleFlash(delta);
+    updateTracers(delta);
+
+    if (firing && weaponSettings.automatic) {
+        shoot();
+    }
+}
 
 // Attempt mouse capture
 renderer.domElement.addEventListener('click', async () => {
@@ -534,6 +722,7 @@ function animate() {
     updateMovement(delta);
     updatePhysics(delta);
     updateCamera(delta);
+    updateWeapon(delta);
 
     const locked =
         document.pointerLockElement === renderer.domElement;
