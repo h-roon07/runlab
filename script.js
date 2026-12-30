@@ -210,7 +210,7 @@ function createHitMarker(position) {
 }
 
 // Register clicks independently
-renderer.domElement.addEventListener('pointerdown', (event) => {
+renderer.domElement.addEventListener('mousedown', (event) => {
     if (event.button === 0) {
         shoot();
     }
@@ -377,24 +377,16 @@ const aimCamera = {
 };
 
 // Right-click to aim
-window.addEventListener('pointerdown', (event) => {
+window.addEventListener('mousedown', (event) => {
     if (event.button === 2) {
         aiming = true;
     }
 });
 
-window.addEventListener('pointerup', (event) => {
+window.addEventListener('mouseup', (event) => {
     if (event.button === 2) {
         aiming = false;
     }
-});
-
-window.addEventListener('contextmenu', (event) => {
-    event.preventDefault();
-});
-
-window.addEventListener('blur', () => {
-    aiming = false;
 });
 
 // Alternative aiming key for iPad testing
