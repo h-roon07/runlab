@@ -735,7 +735,6 @@ function animate() {
     const locked =
         document.pointerLockElement === renderer.domElement;
 
-    
     hud.innerHTML =
         'RunLab - Weapon Test<br>' +
         'Weapon: ' + weaponSettings.name +
@@ -754,10 +753,21 @@ function animate() {
                 : '0.0') + '%' +
         '<br>Mouse locked: ' + (locked ? 'YES' : 'NO') +
         '<br>WASD | Shift | Space | Q | R';
-            renderer.render(scene, camera);
+
+    renderer.render(scene, camera);
 }
 
 animate();
+
+// Prevent right-click menu
+window.addEventListener('contextmenu', (event) => {
+    event.preventDefault();
+});
+
+// Reset aiming when leaving window
+window.addEventListener('blur', () => {
+    aiming = false;
+});
 
 // Handle screen resizing
 window.addEventListener('resize', () => {
@@ -771,3 +781,4 @@ window.addEventListener('resize', () => {
         window.innerHeight
     );
 });
+
