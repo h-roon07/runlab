@@ -122,6 +122,59 @@ bodyPart(0.19, 0.90, 0.20,
 bodyPart(0.19, 0.90, 0.20,
     0.12, 0.45, 0, 0x333333);
 
+// Weapon model
+const weapon = new THREE.Group();
+player.add(weapon);
+
+function weaponPart(w, h, d, x, y, z, color) {
+    const part = new THREE.Mesh(
+        new THREE.BoxGeometry(w, h, d),
+        new THREE.MeshStandardMaterial({ color })
+    );
+
+    part.position.set(x, y, z);
+    weapon.add(part);
+
+    return part;
+}
+
+// Main body
+weaponPart(
+    0.09, 0.13, 0.40,
+    0, 0, 0, 0x222222
+);
+
+// Barrel
+weaponPart(
+    0.045, 0.045, 0.38,
+    0, 0.025, -0.36, 0x333333
+);
+
+// Stock
+weaponPart(
+    0.075, 0.10, 0.24,
+    0, 0, 0.30, 0x222222
+);
+
+// Magazine
+weaponPart(
+    0.065, 0.19, 0.10,
+    0, -0.13, -0.04, 0x444444
+);
+
+// Grip
+weaponPart(
+    0.055, 0.12, 0.07,
+    0, -0.10, 0.13, 0x222222
+);
+
+// Weapon position relative to player
+weapon.position.set(0.29, 1.35, -0.30);
+
+// Muzzle position for future firing effects
+const muzzle = new THREE.Object3D();
+muzzle.position.set(0, 0.025, -0.55);
+weapon.add(muzzle);
 
 // Keyboard controls
 const keys = {};
@@ -427,6 +480,9 @@ function updateCamera(delta) {
     camera.updateProjectionMatrix();
 
     player.rotation.y = yaw;
+    
+    // Weapon follows vertical aim
+    weapon.rotation.x = pitch;
 
     const offset = new THREE.Vector3(
         cameraShoulder, 0, cameraDistance
