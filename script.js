@@ -630,6 +630,14 @@ window.addEventListener('mouseup', (event) => {
     }
 });
 
+window.addEventListener('contextmenu', (event) => {
+    event.preventDefault();
+});
+
+window.addEventListener('blur', () => {
+    aiming = false;
+});
+
 // Alternative aiming key for iPad testing
 window.addEventListener('keydown', (event) => {
     if (event.code === 'KeyQ' && !event.repeat) {
@@ -746,7 +754,7 @@ function animate() {
                 : '0.0') + '%' +
         '<br>Mouse locked: ' + (locked ? 'YES' : 'NO') +
         '<br>WASD | Shift | Space | Q | R';
-
+            renderer.render(scene, camera);
 }
 
 animate();
