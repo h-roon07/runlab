@@ -451,9 +451,10 @@ function updateCamera(delta) {
         offset.length()
     );
 
-    const hits = raycaster.intersectObjects(
-        colliders.map(c => c.mesh)
-    );
+    const hits = raycaster.intersectObjects([
+        ground,
+        ...colliders.map(c => c.mesh)
+    ]);
 
     // Bring camera closer if obstructed
     if (hits.length > 0) {
