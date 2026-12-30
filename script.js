@@ -507,7 +507,9 @@ function shoot() {
         ground,
         ...colliders
             .filter(c => c.mesh.userData.active)
-            .map(c => c.mesh)
+            .map(c => c.mesh),
+        ...botHitboxes
+            .filter(part => part.userData.bot.active)
     ]);
 
     let endPoint = shootingRay.ray.at(
@@ -520,9 +522,19 @@ function shoot() {
 
         endPoint = hit.point.clone();
 
-        if (hit.object.userData.isTarget) {
+        if (hit.object.userData.bot) {
             totalHits++;
-
+        
+            damageBot(
+                hit.object.userData.bot,
+                hit.object.userData.partType
+            );
+        
+            playHitSound();
+        
+        } else if (hit.object.userData.isTarget) {
+            totalHits++;
+        
             damageTarget(hit.object);
             playHitSound();
         }
@@ -793,6 +805,8 @@ window.addEventListener('keydown', (event) => {
         shots = 0;
         totalHits = 0;
         kills = 0;
+        headshots = 0;
+        botKills = 0;
 
         for (const marker of hitMarkers) {
             scene.remove(marker);
@@ -1296,6 +1310,361 @@ function updateCharacterAnimation(delta) {
     player.rotation.y = bodyYaw;
 }
 
+// Enemy bot system
+const bots = [];
+const botHitboxes = [];
+
+const botSettings = {
+    count: 5,
+    health: 100,
+    walkSpeed: 3,
+    runSpeed: 6,
+    respawnTime: 2,
+    headshotMultiplier: 2,
+    movementArea: 8
+};
+
+// Create individual bot body parts
+function createBotPart(
+    bot, w, h, d, x, y, z, color, partType
+) {
+    const part = new THREE.Mesh(
+        new THREE.BoxGeometry(w, h, d),
+        new THREE.MeshStandardMaterial({ color })
+    );
+
+    part.position.set(x, y, z);
+
+    part.userData.bot = bot;
+    part.userData.partType = partType;
+
+    bot.group.add(part);
+    botHitboxes.push(part);
+
+    return part;
+}
+
+// Create a bot
+function createBot(x, z) {
+    const group = new THREE.Group();
+
+    group.position.set(x, 0, z);
+    scene.add(group);
+
+    const bot = {
+        group: group,
+        health: botSettings.health,
+        active: true,
+        respawnTimer: 0,
+        spawnX: x,
+        spawnZ: z,
+        direction: new THREE.Vector3(),
+        directionTimer: 0,
+        speed: botSettings.walkSpeed,
+        animationTime: Math.random() * 10
+    };
+
+    bot.head = createBotPart(
+        bot, 0.24, 0.28, 0.24,
+        0, 1.65, 0,
+        0xc49a80, 'head'
+    );
+
+    bot.torso = createBotPart(
+        bot, 0.45, 0.55, 0.25,
+        0, 1.23, 0,
+        0x993333, 'body'
+    );
+
+    bot.leftArm = createBotPart(
+        bot, 0.14, 0.55, 0.15,
+        -0.30, 1.20, 0,
+        0x993333, 'body'
+    );
+
+    bot.rightArm = createBotPart(
+        bot, 0.14, 0.55, 0.15,
+        0.30, 1.20, 0,
+        0x993333, 'body'
+    );
+
+    bot.leftLeg = createBotPart(
+        bot, 0.19, 0.90, 0.20,
+        -0.12, 0.45, 0,
+        0x333333, 'body'
+    );
+
+    bot.rightLeg = createBotPart(
+        bot, 0.19, 0.90, 0.20,
+        0.12, 0.45, 0,
+        0x333333, 'body'
+    );
+
+    bots.push(bot);
+
+    chooseBotDirection(bot);
+
+    return bot;
+}
+
+// Random movement direction
+function chooseBotDirection(bot) {
+    const angle = Math.random() * Math.PI * 2;
+
+    bot.direction.set(
+        Math.sin(angle),
+        0,
+        Math.cos(angle)
+    );
+
+    bot.directionTimer =
+        0.5 + Math.random() * 1.5;
+
+    bot.speed = Math.random() < 0.35
+        ? botSettings.runSpeed
+        : botSettings.walkSpeed;
+}
+
+// Bot collision detection
+function canBotMoveTo(bot, x, z) {
+    const radius = 0.38;
+
+    if (
+        Math.abs(x) > botSettings.movementArea ||
+        z < -13 ||
+        z > 5
+    ) {
+        return false;
+    }
+
+    const bounds = new THREE.Box3(
+        new THREE.Vector3(
+            x - radius, 0.01, z - radius
+        ),
+        new THREE.Vector3(
+            x + radius, 1.8, z + radius
+        )
+    );
+
+    // Avoid solid objects
+    for (const collider of colliders) {
+        if (!collider.mesh.userData.active) {
+            continue;
+        }
+
+        if (bounds.intersectsBox(collider.bounds)) {
+            return false;
+        }
+    }
+
+    // Avoid the player
+    const playerDistance = Math.hypot(
+        x - player.position.x,
+        z - player.position.z
+    );
+
+    if (
+        playerDistance < 0.8 &&
+        player.position.y < 1.8
+    ) {
+        return false;
+    }
+
+    // Avoid other bots
+    for (const other of bots) {
+        if (other === bot || !other.active) {
+            continue;
+        }
+
+        const distance = Math.hypot(
+            x - other.group.position.x,
+            z - other.group.position.z
+        );
+
+        if (distance < 0.8) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+// Bot movement and animation
+function updateBots(delta) {
+    for (const bot of bots) {
+        if (!bot.active) {
+            bot.respawnTimer -= delta;
+
+            if (bot.respawnTimer <= 0) {
+                respawnBot(bot);
+            }
+
+            continue;
+        }
+
+        bot.directionTimer -= delta;
+
+        if (bot.directionTimer <= 0) {
+            chooseBotDirection(bot);
+        }
+
+        const dx =
+            bot.direction.x * bot.speed * delta;
+
+        const dz =
+            bot.direction.z * bot.speed * delta;
+
+        const nextX = bot.group.position.x + dx;
+        const nextZ = bot.group.position.z + dz;
+
+        let moved = false;
+
+        if (canBotMoveTo(
+            bot, nextX, bot.group.position.z
+        )) {
+            bot.group.position.x = nextX;
+            moved = true;
+        }
+
+        if (canBotMoveTo(
+            bot, bot.group.position.x, nextZ
+        )) {
+            bot.group.position.z = nextZ;
+            moved = true;
+        }
+
+        if (!moved) {
+            chooseBotDirection(bot);
+        }
+
+        // Face the player while moving
+        const targetYaw = Math.atan2(
+            bot.group.position.x - player.position.x,
+            bot.group.position.z - player.position.z
+        );
+
+        const angleDifference = Math.atan2(
+            Math.sin(targetYaw - bot.group.rotation.y),
+            Math.cos(targetYaw - bot.group.rotation.y)
+        );
+
+        bot.group.rotation.y +=
+            angleDifference *
+            (1 - Math.exp(-12 * delta));
+
+        // Walking and running animations
+        bot.animationTime += delta *
+            (bot.speed > 3 ? 13 : 8);
+
+        const swing = moved
+            ? Math.sin(bot.animationTime) *
+                (bot.speed > 3 ? 0.7 : 0.4)
+            : 0;
+
+        const smooth = 1 - Math.exp(-15 * delta);
+
+        bot.leftLeg.rotation.x =
+            THREE.MathUtils.lerp(
+                bot.leftLeg.rotation.x,
+                swing,
+                smooth
+            );
+
+        bot.rightLeg.rotation.x =
+            THREE.MathUtils.lerp(
+                bot.rightLeg.rotation.x,
+                -swing,
+                smooth
+            );
+
+        bot.leftArm.rotation.x =
+            THREE.MathUtils.lerp(
+                bot.leftArm.rotation.x,
+                -swing * 0.6,
+                smooth
+            );
+
+        bot.rightArm.rotation.x =
+            THREE.MathUtils.lerp(
+                bot.rightArm.rotation.x,
+                swing * 0.6,
+                smooth
+            );
+
+        bot.group.updateMatrixWorld(true);
+    }
+}
+
+// Bot damage
+let headshots = 0;
+let botKills = 0;
+
+function damageBot(bot, partType) {
+    if (!bot.active) return;
+
+    let damage = weaponDamage[currentWeapon];
+
+    if (partType === 'head') {
+        damage *= botSettings.headshotMultiplier;
+        headshots++;
+    }
+
+    bot.health -= damage;
+
+    hitmarkerTimer = 0.15;
+
+    if (bot.health <= 0) {
+        bot.active = false;
+        bot.group.visible = false;
+
+        bot.respawnTimer =
+            botSettings.respawnTime;
+
+        kills++;
+        botKills++;
+    }
+}
+
+// Respawn eliminated bots
+function respawnBot(bot) {
+    for (let attempt = 0; attempt < 30; attempt++) {
+        const x = Math.random() * 14 - 7;
+        const z = Math.random() * 15 - 12;
+
+        const distanceFromPlayer = Math.hypot(
+            x - player.position.x,
+            z - player.position.z
+        );
+
+        if (
+            distanceFromPlayer > 3 &&
+            canBotMoveTo(bot, x, z)
+        ) {
+            bot.group.position.set(x, 0, z);
+
+            bot.health = botSettings.health;
+            bot.active = true;
+            bot.group.visible = true;
+
+            chooseBotDirection(bot);
+
+            bot.group.updateMatrixWorld(true);
+
+            return;
+        }
+    }
+
+    // Try again shortly if no safe position exists
+    bot.respawnTimer = 0.25;
+}
+
+// Spawn initial bots
+createBot(-6, -3);
+createBot(6, -3);
+createBot(-3, -11);
+createBot(3, -11);
+createBot(0, -9);
+
 // Third-person camera settings
 let aiming = false;
 
@@ -1432,6 +1801,7 @@ function animate() {
     updatePhysics(delta);
     updateCharacterAnimation(delta);
     updateCamera(delta);
+    updateBots(delta);
     updateWeapon(delta);
     updateTargets(delta);
     updateHitmarker(delta);
@@ -1467,6 +1837,11 @@ function animate() {
         '<br>Shots fired: ' + shots +
         '<br>Hits: ' + totalHits +
         '<br>Kills: ' + kills +
+        '<br>Bot kills: ' + botKills +
+        '<br>Headshots: ' + headshots +
+        '<br>Active bots: ' +
+            bots.filter(bot => bot.active).length +
+            ' / ' + bots.length +
         '<br>Accuracy: ' +
             (shots > 0
                 ? (totalHits / shots * 100).toFixed(1)
