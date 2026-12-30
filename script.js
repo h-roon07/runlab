@@ -655,10 +655,10 @@ function initializeAudio() {
     }
 }
 
-window.addEventListener(
-    'mousedown',
-    initializeAudio
-);
+window.addEventListener('pointerdown', initializeAudio);
+window.addEventListener('touchend', initializeAudio);
+window.addEventListener('click', initializeAudio);
+window.addEventListener('keydown', initializeAudio);
 
 // Temporary shooting sound
 function playShotSound() {
@@ -688,7 +688,7 @@ function playShotSound() {
     source.buffer = buffer;
 
     const gain = audioContext.createGain();
-    gain.gain.value = 0.12;
+    gain.gain.value = 0.30;
 
     source.connect(gain);
     gain.connect(audioContext.destination);
@@ -709,7 +709,7 @@ function playHitSound() {
     oscillator.frequency.value = 900;
 
     gain.gain.setValueAtTime(
-        0.07,
+        0.20,
         audioContext.currentTime
     );
 
@@ -1122,6 +1122,8 @@ function animate() {
             (shots > 0
                 ? (totalHits / shots * 100).toFixed(1)
                 : '0.0') + '%' +
+        '<br>Audio: ' +
+            (audioContext ? audioContext.state : 'Not initialized') +
         '<br>Mouse locked: ' + (locked ? 'YES' : 'NO') +
         '<br>WASD | Shift | Space | Q | R' +
         '<br>1: Rifle | 2: SMG | 3: Pistol' +
