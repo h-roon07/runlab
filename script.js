@@ -89,6 +89,13 @@ createBox(-10, -5, 1, 4, 20, 0xaaaaaa);
 createBox(10, -5, 1, 4, 20, 0xaaaaaa);
 createBox(0, -15, 20, 4, 1, 0xaaaaaa);
 
+// Movement testing platforms
+createBox(-4, 3, 2, 0.35, 2, 0xaaaaaa);
+createBox(-4, 0, 2, 0.65, 2, 0xaaaaaa);
+createBox(-4, -3, 2, 0.85, 2, 0xaaaaaa);
+
+createBox(4, 3, 3, 0.50, 3, 0xaaaaaa);
+
 
 // Player character
 const player = new THREE.Group();
@@ -878,12 +885,35 @@ function canMoveTo(x, z) {
     return true;
 }
 
+
 // Movement
 const clock = new THREE.Clock();
 
-function updateMovement(delta) {
-    const speed = keys.ShiftLeft ? 8 : 4;
+const movementSettings = {
+    walkSpeed: 4,
+    sprintSpeed: 8,
+    aimSpeed: 2.5,
+    backwardMultiplier: 0.75,
+    strafeMultiplier: 0.90,
+    acceleration: 24,
+    deceleration: 30,
+    airAcceleration: 8,
+    gravity: 20,
+    jumpSpeed: 6
+};
 
+const velocity = new THREE.Vector3();
+
+let movementSpeed = 0;
+let movementState = 'Idle';
+let sprinting = false;
+
+// Player physics
+let verticalVelocity = 0;
+let grounded = true;
+
+// Update horizontal movement
+function updateMovement(delta) {
     const forward = new THREE.Vector3(
         -Math.sin(yaw), 0, -Math.cos(yaw)
     );
@@ -892,45 +922,124 @@ function updateMovement(delta) {
         Math.cos(yaw), 0, -Math.sin(yaw)
     );
 
+    let forwardInput = 0;
+    let sideInput = 0;
+
+    if (keys.KeyW) forwardInput++;
+    if (keys.KeyS) forwardInput--;
+    if (keys.KeyD) sideInput++;
+    if (keys.KeyA) sideInput--;
+
+    const moving =
+        forwardInput !== 0 || sideInput !== 0;
+
+    // Sprint only when moving forward
+    sprinting =
+        moving &&
+        forwardInput > 0 &&
+        (keys.ShiftLeft || keys.ShiftRight) &&
+        !aiming &&
+        grounded;
+
+    let speed = movementSettings.walkSpeed;
+
+    if (sprinting) {
+        speed = movementSettings.sprintSpeed;
+    }
+
+    if (aiming) {
+        speed = movementSettings.aimSpeed;
+    }
+
     const direction = new THREE.Vector3();
 
-    if (keys.KeyW) direction.add(forward);
-    if (keys.KeyS) direction.sub(forward);
-    if (keys.KeyD) direction.add(right);
-    if (keys.KeyA) direction.sub(right);
+    direction.addScaledVector(
+        forward, forwardInput
+    );
 
-    
+    direction.addScaledVector(
+        right, sideInput
+    );
+
     if (direction.lengthSq() > 0) {
         direction.normalize();
-
-        const dx = direction.x * speed * delta;
-        const dz = direction.z * speed * delta;
-
-        // Check X movement
-        if (canMoveTo(
-            player.position.x + dx,
-            player.position.z
-        )) {
-            player.position.x += dx;
-        }
-
-        // Check Z movement
-        if (canMoveTo(
-            player.position.x,
-            player.position.z + dz
-        )) {
-            player.position.z += dz;
-        }
     }
+
+    // Directional speed modifiers
+    if (forwardInput < 0) {
+        speed *= movementSettings.backwardMultiplier;
+    } else if (forwardInput === 0 && sideInput !== 0) {
+        speed *= movementSettings.strafeMultiplier;
+    }
+
+    const desiredVelocity =
+        direction.multiplyScalar(speed);
+
+    // Acceleration and deceleration
+    let acceleration = moving
+        ? movementSettings.acceleration
+        : movementSettings.deceleration;
+
+    if (!grounded) {
+        acceleration =
+            movementSettings.airAcceleration;
+    }
+
+    const difference = desiredVelocity
+        .clone()
+        .sub(velocity);
+
+    const maxChange = acceleration * delta;
+
+    if (difference.length() > maxChange) {
+        difference.setLength(maxChange);
+    }
+
+    velocity.add(difference);
+
+    // Horizontal collision detection
+    const dx = velocity.x * delta;
+    const dz = velocity.z * delta;
+
+    if (canMoveTo(
+        player.position.x + dx,
+        player.position.z
+    )) {
+        player.position.x += dx;
+    } else {
+        velocity.x = 0;
+    }
+
+    if (canMoveTo(
+        player.position.x,
+        player.position.z + dz
+    )) {
+        player.position.z += dz;
+    } else {
+        velocity.z = 0;
+    }
+
+    movementSpeed = velocity.length();
+
+    updateMovementState();
 }
 
-
-// Player physics
-let verticalVelocity = 0;
-let grounded = true;
-
-const gravity = 20;
-const jumpSpeed = 6;
+// Movement state tracking
+function updateMovementState() {
+    if (!grounded) {
+        movementState = verticalVelocity > 0
+            ? 'Jumping'
+            : 'Falling';
+    } else if (movementSpeed < 0.05) {
+        movementState = 'Idle';
+    } else if (aiming) {
+        movementState = 'Aiming';
+    } else if (sprinting) {
+        movementState = 'Sprinting';
+    } else {
+        movementState = 'Walking';
+    }
+}
 
 // Jump controls
 window.addEventListener('keydown', (event) => {
@@ -938,25 +1047,100 @@ window.addEventListener('keydown', (event) => {
         event.preventDefault();
 
         if (grounded && !event.repeat) {
-            verticalVelocity = jumpSpeed;
+            verticalVelocity =
+                movementSettings.jumpSpeed;
+
             grounded = false;
         }
     }
 });
 
-// Gravity and ground detection
+// Check horizontal overlap
+function overlapsCollider(bounds) {
+    return (
+        player.position.x + playerRadius > bounds.min.x &&
+        player.position.x - playerRadius < bounds.max.x &&
+        player.position.z + playerRadius > bounds.min.z &&
+        player.position.z - playerRadius < bounds.max.z
+    );
+}
+
+// Gravity and vertical collisions
 function updatePhysics(delta) {
-    if (!grounded) {
-        verticalVelocity -= gravity * delta;
+    const oldY = player.position.y;
+
+    verticalVelocity -=
+        movementSettings.gravity * delta;
+
+    let nextY =
+        oldY + verticalVelocity * delta;
+
+    grounded = false;
+
+    // Landing on ground or elevated objects
+    if (verticalVelocity <= 0) {
+        let landingHeight = 0;
+
+        for (const collider of colliders) {
+            if (!collider.mesh.userData.active) {
+                continue;
+            }
+
+            const bounds = collider.bounds;
+
+            if (!overlapsCollider(bounds)) {
+                continue;
+            }
+
+            if (
+                oldY >= bounds.max.y - 0.01 &&
+                nextY <= bounds.max.y
+            ) {
+                landingHeight = Math.max(
+                    landingHeight,
+                    bounds.max.y
+                );
+            }
+        }
+
+        if (nextY <= landingHeight) {
+            nextY = landingHeight;
+            verticalVelocity = 0;
+            grounded = true;
+        }
     }
 
-    player.position.y += verticalVelocity * delta;
+    // Prevent jumping through ceilings
+    if (verticalVelocity > 0) {
+        for (const collider of colliders) {
+            if (!collider.mesh.userData.active) {
+                continue;
+            }
 
-    if (player.position.y <= 0) {
-        player.position.y = 0;
-        verticalVelocity = 0;
-        grounded = true;
+            const bounds = collider.bounds;
+
+            if (!overlapsCollider(bounds)) {
+                continue;
+            }
+
+            const oldHead = oldY + playerHeight;
+            const nextHead = nextY + playerHeight;
+
+            if (
+                oldHead <= bounds.min.y &&
+                nextHead >= bounds.min.y
+            ) {
+                nextY =
+                    bounds.min.y - playerHeight;
+
+                verticalVelocity = 0;
+            }
+        }
     }
+
+    player.position.y = nextY;
+
+    updateMovementState();
 }
 
 // Third-person camera settings
@@ -1087,7 +1271,9 @@ function updateCamera(delta) {
 function animate() {
     requestAnimationFrame(animate);
 
-    const delta = Math.min(clock.getDelta(), 0.05);
+    const delta = Math.min(
+        clock.getDelta(), 0.05
+    );
 
     updateMovement(delta);
     updatePhysics(delta);
@@ -1097,11 +1283,12 @@ function animate() {
     updateHitmarker(delta);
 
     const locked =
-        document.pointerLockElement === renderer.domElement;
+        document.pointerLockElement ===
+        renderer.domElement;
 
     hud.innerHTML =
-        'RunLab - Weapon Test<br>' +
-        'Weapon: ' + weaponSettings.name +
+        'RunLab - Movement Test' +
+        '<br>Weapon: ' + weaponSettings.name +
         '<br>Mode: ' +
             (weaponSettings.automatic ? 'AUTO' : 'SEMI') +
         '<br>Aiming: ' + (aiming ? 'YES' : 'NO') +
@@ -1111,10 +1298,18 @@ function animate() {
                 : ammo + ' / ' + reserveAmmo) +
         '<br>Status: ' +
             (reloading
-                ? 'Reloading (' + reloadTimer.toFixed(1) + 's)'
-                : ammo === 0
+                ? 'Reloading (' +
+                    reloadTimer.toFixed(1) + 's)'
+                : ammo === 0 && !unlimitedAmmo
                     ? 'EMPTY - Press R'
                     : 'Ready') +
+        '<br>Movement: ' + movementState +
+        '<br>Speed: ' +
+            movementSpeed.toFixed(2) + ' m/s' +
+        '<br>Grounded: ' +
+            (grounded ? 'YES' : 'NO') +
+        '<br>Height: ' +
+            player.position.y.toFixed(2) +
         '<br>Shots fired: ' + shots +
         '<br>Hits: ' + totalHits +
         '<br>Kills: ' + kills +
@@ -1123,8 +1318,11 @@ function animate() {
                 ? (totalHits / shots * 100).toFixed(1)
                 : '0.0') + '%' +
         '<br>Audio: ' +
-            (audioContext ? audioContext.state : 'Not initialized') +
-        '<br>Mouse locked: ' + (locked ? 'YES' : 'NO') +
+            (audioContext
+                ? audioContext.state
+                : 'Not initialized') +
+        '<br>Mouse locked: ' +
+            (locked ? 'YES' : 'NO') +
         '<br>WASD | Shift | Space | Q | R' +
         '<br>1: Rifle | 2: SMG | 3: Pistol' +
         '<br>U: Unlimited Ammo | T: Reset Stats';
@@ -1146,5 +1344,6 @@ window.addEventListener('resize', () => {
         window.innerHeight
     );
 });
+
 
 
