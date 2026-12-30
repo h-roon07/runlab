@@ -242,24 +242,151 @@ const screenCenter = new THREE.Vector2(0, 0);
 let totalHits = 0;
 const hitMarkers = [];
 
-// Weapon settings
-const weaponSettings = {
-    name: 'Test Rifle',
-    magazineSize: 30,
-    fireRate: 600,
-    reloadTime: 2.0,
-    automatic: true
-};
+// Weapon configurations
+const weapons = [
+    {
+        name: 'Test Rifle',
+        magazineSize: 30,
+        reserve: 270,
+        fireRate: 600,
+        reloadTime: 2.0,
+        automatic: true,
+        recoilVertical: 0.012,
+        recoilHorizontal: 0.004,
+        hipSpread: 0.035,
+        aimSpread: 0.005,
+        pattern: [0, 0.3, -0.2, 0.5, -0.4, 0.2]
+    },
+    {
+        name: 'Test SMG',
+        magazineSize: 25,
+        reserve: 225,
+        fireRate: 850,
+        reloadTime: 1.7,
+        automatic: true,
+        recoilVertical: 0.008,
+        recoilHorizontal: 0.006,
+        hipSpread: 0.025,
+        aimSpread: 0.008,
+        pattern: [0, -0.3, 0.5, -0.5, 0.2]
+    },
+    {
+        name: 'Test Pistol',
+        magazineSize: 12,
+        reserve: 108,
+        fireRate: 350,
+        reloadTime: 1.4,
+        automatic: false,
+        recoilVertical: 0.018,
+        recoilHorizontal: 0.003,
+        hipSpread: 0.030,
+        aimSpread: 0.004,
+        pattern: [0, 0.2, -0.2]
+    }
+];
+
+let currentWeapon = 0;
+let weaponSettings = weapons[currentWeapon];
+
+const weaponInventory = weapons.map(w => ({
+    ammo: w.magazineSize,
+    reserveAmmo: w.reserve
+}));
 
 // Weapon state
 let ammo = weaponSettings.magazineSize;
-let reserveAmmo = 270;
+let reserveAmmo = weaponSettings.reserve;
 
 let reloading = false;
 let reloadTimer = 0;
 
 let firing = false;
 let fireCooldown = 0;
+
+// Recoil state
+let sprayIndex = 0;
+let timeSinceShot = 1;
+let weaponKick = 0;
+
+// Apply recoil
+function applyRecoil() {
+    const pattern = weaponSettings.pattern;
+
+    const horizontal =
+        pattern[sprayIndex % pattern.length] *
+        weaponSettings.recoilHorizontal;
+
+    pitch += weaponSettings.recoilVertical;
+    yaw += horizontal;
+
+    pitch = THREE.MathUtils.clamp(
+        pitch,
+        -Math.PI / 2,
+        Math.PI / 2
+    );
+
+    weaponKick = 0.06;
+
+    sprayIndex++;
+    timeSinceShot = 0;
+}
+
+// Update recoil state
+function updateRecoil(delta) {
+    timeSinceShot += delta;
+
+    if (timeSinceShot > 0.25) {
+        sprayIndex = 0;
+    }
+
+    weaponKick *= Math.exp(-20 * delta);
+
+    weapon.position.z = -0.30 + weaponKick;
+}
+
+// Weapon switching
+function switchWeapon(index) {
+    if (index === currentWeapon) return;
+    if (index < 0 || index >= weapons.length) return;
+
+    // Save current ammunition
+    weaponInventory[currentWeapon].ammo = ammo;
+    weaponInventory[currentWeapon].reserveAmmo =
+        reserveAmmo;
+
+    // Cancel current actions
+    reloading = false;
+    reloadTimer = 0;
+    firing = false;
+    fireCooldown = 0;
+    sprayIndex = 0;
+    weaponKick = 0;
+
+    // Equip new weapon
+    currentWeapon = index;
+    weaponSettings = weapons[index];
+
+    ammo = weaponInventory[index].ammo;
+    reserveAmmo =
+        weaponInventory[index].reserveAmmo;
+}
+
+// Number keys to switch weapons
+window.addEventListener('keydown', (event) => {
+    if (event.repeat) return;
+
+    if (event.code === 'Digit1') {
+        switchWeapon(0);
+    }
+
+    if (event.code === 'Digit2') {
+        switchWeapon(1);
+    }
+
+    if (event.code === 'Digit3') {
+        switchWeapon(2);
+    }
+});
 
 // Bullet tracers
 const tracers = [];
@@ -321,7 +448,24 @@ function shoot() {
     player.updateMatrixWorld(true);
 
     // Shoot from center of screen
-    shootingRay.setFromCamera(screenCenter, camera);
+    // Calculate bullet spread
+    const spread = aiming
+        ? weaponSettings.aimSpread
+        : weaponSettings.hipSpread;
+    
+    const angle = Math.random() * Math.PI * 2;
+    const radius = Math.sqrt(Math.random()) * spread;
+    
+    const shotDirection = new THREE.Vector2(
+        Math.cos(angle) * radius,
+        Math.sin(angle) * radius
+    );
+    
+    shootingRay.setFromCamera(
+        shotDirection,
+        camera
+    );
+
     shootingRay.far = 200;
 
     const hits = shootingRay.intersectObjects([
@@ -354,6 +498,7 @@ function shoot() {
 
     // Create bullet tracer
     createTracer(muzzlePosition, endPoint);
+    applyRecoil();
 }
 
 // Create visible bullet impact
@@ -444,16 +589,33 @@ document.addEventListener('visibilitychange', () => {
 
 // Update weapon system
 function updateWeapon(delta) {
-    fireCooldown = Math.max(
-        0, fireCooldown - delta
-    );
+    fireCooldown -= delta;
 
     updateReload(delta);
     updateMuzzleFlash(delta);
     updateTracers(delta);
+    updateRecoil(delta);
 
-    if (firing && weaponSettings.automatic) {
+    if (
+        firing &&
+        weaponSettings.automatic &&
+        !reloading &&
+        ammo > 0 &&
+        fireCooldown <= 0
+    ) {
+        const remainingTime = fireCooldown;
+
         shoot();
+
+        fireCooldown = Math.max(
+            0,
+            fireCooldown + remainingTime
+        );
+    } else {
+        fireCooldown = Math.max(
+            0,
+            fireCooldown
+        );
     }
 }
 
@@ -738,6 +900,9 @@ function animate() {
     hud.innerHTML =
         'RunLab - Weapon Test<br>' +
         'Weapon: ' + weaponSettings.name +
+        '<br>Mode: ' +
+            (weaponSettings.automatic ? 'AUTO' : 'SEMI') +
+        '<br>Aiming: ' + (aiming ? 'YES' : 'NO') +
         '<br>Ammo: ' + ammo + ' / ' + reserveAmmo +
         '<br>Status: ' +
             (reloading
@@ -752,22 +917,13 @@ function animate() {
                 ? (totalHits / shots * 100).toFixed(1)
                 : '0.0') + '%' +
         '<br>Mouse locked: ' + (locked ? 'YES' : 'NO') +
-        '<br>WASD | Shift | Space | Q | R';
+        '<br>WASD | Shift | Space | Q | R' +
+        '<br>1: Rifle | 2: SMG | 3: Pistol';
 
     renderer.render(scene, camera);
 }
 
 animate();
-
-// Prevent right-click menu
-window.addEventListener('contextmenu', (event) => {
-    event.preventDefault();
-});
-
-// Reset aiming when leaving window
-window.addEventListener('blur', () => {
-    aiming = false;
-});
 
 // Handle screen resizing
 window.addEventListener('resize', () => {
@@ -781,4 +937,5 @@ window.addEventListener('resize', () => {
         window.innerHeight
     );
 });
+
 
