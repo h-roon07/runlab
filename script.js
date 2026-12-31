@@ -2340,63 +2340,6 @@ function getVehicleRoute(vehicle, progress) {
     );
 }
 
-
-// Update vehicle speed
-function updateVehicleSpeed(vehicle, delta) {
-    const driver = vehicle.occupants.find(
-        occupant => occupant.role === 'driver'
-    );
-
-    const driverAlive = driver && driver.active;
-
-    // Gradually stop without a driver
-    if (!driverAlive) {
-        vehicle.targetSpeed = 0;
-
-        vehicle.speed = Math.max(
-            0,
-            vehicle.speed -
-                vehicleSettings.driverlessBraking * delta
-        );
-
-        return;
-    }
-
-    // Periodically choose a new driving speed
-    vehicle.speedChangeTimer -= delta;
-
-    if (vehicle.speedChangeTimer <= 0) {
-        vehicle.targetSpeed =
-            THREE.MathUtils.randFloat(
-                vehicleSettings.minSpeed,
-                vehicleSettings.maxSpeed
-            );
-
-        vehicle.speedChangeTimer =
-            THREE.MathUtils.randFloat(
-                vehicleSettings.minSpeedChangeTime,
-                vehicleSettings.maxSpeedChangeTime
-            );
-    }
-
-    // Accelerate smoothly
-    if (vehicle.speed < vehicle.targetSpeed) {
-        vehicle.speed = Math.min(
-            vehicle.targetSpeed,
-            vehicle.speed +
-                vehicleSettings.acceleration * delta
-        );
-
-    // Brake smoothly
-    } else {
-        vehicle.speed = Math.max(
-            vehicle.targetSpeed,
-            vehicle.speed -
-                vehicleSettings.braking * delta
-        );
-    }
-}
-
 // Update vehicle speed
 function updateVehicleSpeed(vehicle, delta) {
     const driver = vehicle.occupants.find(
