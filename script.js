@@ -510,7 +510,8 @@ function shoot() {
             .filter(c => c.mesh.userData.active)
             .map(c => c.mesh),
         ...botHitboxes
-            .filter(part => part.userData.bot.active)
+            .filter(part => part.userData.bot.active),
+        ...getActiveVehicleHitboxes()
     ]);
 
     let endPoint = shootingRay.ray.at(
@@ -523,7 +524,13 @@ function shoot() {
 
         endPoint = hit.point.clone();
 
-        if (hit.object.userData.bot) {
+        if (hit.object.userData.vehicle) {
+            totalHits++;
+        
+            damageVehiclePart(hit.object);
+            playHitSound();
+        
+        } else if (hit.object.userData.bot) {
             totalHits++;
         
             damageBot(
@@ -858,6 +865,27 @@ window.addEventListener('keydown', (event) => {
     // Reset deaths with other statistics
     if (event.code === 'KeyT') {
         playerDeaths = 0;
+    }
+});
+
+// Vehicle training controls
+window.addEventListener('keydown', (event) => {
+    if (event.repeat) return;
+
+    // Toggle vehicle training
+    if (event.code === 'KeyV') {
+        vehicleMode = !vehicleMode;
+
+        for (const vehicle of vehicles) {
+            vehicle.group.visible =
+                vehicleMode && vehicle.active;
+        }
+    }
+
+    // Reset vehicle statistics
+    if (event.code === 'KeyT') {
+        vehicleKills = 0;
+        occupantKills = 0;
     }
 });
 
@@ -2041,6 +2069,423 @@ createBot(-3, -11);
 createBot(3, -11);
 createBot(0, -9);
 
+
+// Vehicle training system
+const vehicles = [];
+const vehicleHitboxes = [];
+
+let vehicleMode = false;
+let vehicleKills = 0;
+let occupantKills = 0;
+
+const vehicleSettings = {
+    health: 500,
+    occupantHealth: 100,
+    respawnTime: 3,
+    minSpeed: 8,
+    maxSpeed: 15
+};
+
+// Create vehicle components
+function createVehiclePart(
+    vehicle, w, h, d, x, y, z, color, type
+) {
+    const part = new THREE.Mesh(
+        new THREE.BoxGeometry(w, h, d),
+        new THREE.MeshStandardMaterial({ color })
+    );
+
+    part.position.set(x, y, z);
+
+    part.userData.vehicle = vehicle;
+    part.userData.vehiclePart = type;
+
+    vehicle.group.add(part);
+    vehicleHitboxes.push(part);
+
+    return part;
+}
+
+// Create vehicle occupants
+function createOccupant(vehicle, x, z) {
+    const occupant = {
+        health: vehicleSettings.occupantHealth,
+        active: true,
+        parts: []
+    };
+
+    const head = createVehiclePart(
+        vehicle,
+        0.24, 0.28, 0.24,
+        x, 1.55, z,
+        0xc49a80,
+        'occupantHead'
+    );
+
+    const torso = createVehiclePart(
+        vehicle,
+        0.38, 0.45, 0.25,
+        x, 1.18, z,
+        0x993333,
+        'occupantBody'
+    );
+
+    occupant.parts.push(head, torso);
+
+    for (const part of occupant.parts) {
+        part.userData.occupant = occupant;
+    }
+
+    vehicle.occupants.push(occupant);
+}
+
+// Create wheels
+function createVehicleWheel(vehicle, x, z) {
+    const pivot = new THREE.Group();
+
+    pivot.position.set(x, 0.40, z);
+
+    const wheel = new THREE.Mesh(
+        new THREE.CylinderGeometry(
+            0.40, 0.40, 0.28, 16
+        ),
+        new THREE.MeshStandardMaterial({
+            color: 0x181818
+        })
+    );
+
+    wheel.rotation.z = Math.PI / 2;
+
+    pivot.add(wheel);
+
+    const hub = new THREE.Mesh(
+        new THREE.CylinderGeometry(
+            0.19, 0.19, 0.30, 12
+        ),
+        new THREE.MeshStandardMaterial({
+            color: 0xaaaaaa
+        })
+    );
+
+    hub.rotation.z = Math.PI / 2;
+    pivot.add(hub);
+
+    vehicle.group.add(pivot);
+    vehicle.wheels.push(pivot);
+}
+
+// Create a vehicle
+function createVehicle(color, progress, lane) {
+    const group = new THREE.Group();
+
+    scene.add(group);
+
+    const vehicle = {
+        group: group,
+        health: vehicleSettings.health,
+        active: true,
+        respawnTimer: 0,
+        progress: progress,
+        lane: lane,
+        speed: THREE.MathUtils.randFloat(
+            vehicleSettings.minSpeed,
+            vehicleSettings.maxSpeed
+        ),
+        wheels: [],
+        occupants: []
+    };
+
+    // Main chassis
+    createVehiclePart(
+        vehicle,
+        1.85, 0.55, 4.2,
+        0, 0.65, 0,
+        color, 'body'
+    );
+
+    // Hood
+    createVehiclePart(
+        vehicle,
+        1.80, 0.25, 1.15,
+        0, 1.0, -1.4,
+        color, 'body'
+    );
+
+    // Rear section
+    createVehiclePart(
+        vehicle,
+        1.80, 0.30, 0.90,
+        0, 1.0, 1.5,
+        color, 'body'
+    );
+
+    // Left door
+    createVehiclePart(
+        vehicle,
+        0.12, 0.50, 1.8,
+        -0.87, 1.05, 0,
+        color, 'body'
+    );
+
+    // Right door
+    createVehiclePart(
+        vehicle,
+        0.12, 0.50, 1.8,
+        0.87, 1.05, 0,
+        color, 'body'
+    );
+
+    // Roof
+    createVehiclePart(
+        vehicle,
+        1.65, 0.12, 1.9,
+        0, 1.85, 0,
+        color, 'body'
+    );
+
+    // Roof supports
+    for (const x of [-0.78, 0.78]) {
+        for (const z of [-0.85, 0.85]) {
+            createVehiclePart(
+                vehicle,
+                0.09, 0.65, 0.09,
+                x, 1.48, z,
+                color, 'body'
+            );
+        }
+    }
+
+    // Wheels
+    createVehicleWheel(vehicle, -0.95, -1.35);
+    createVehicleWheel(vehicle, 0.95, -1.35);
+    createVehicleWheel(vehicle, -0.95, 1.35);
+    createVehicleWheel(vehicle, 0.95, 1.35);
+
+    // Driver and passenger
+    createOccupant(vehicle, -0.43, -0.35);
+    createOccupant(vehicle, 0.43, -0.35);
+
+    group.visible = vehicleMode;
+
+    vehicles.push(vehicle);
+
+    return vehicle;
+}
+
+// Vehicle driving route
+function getVehicleRoute(vehicle, progress) {
+    const radiusX = 22 + vehicle.lane;
+    const radiusZ = 19 + vehicle.lane;
+
+    return new THREE.Vector3(
+        Math.cos(progress) * radiusX,
+        0,
+        Math.sin(progress) * radiusZ
+    );
+}
+
+// Update moving vehicles
+function updateVehicles(delta) {
+    for (const vehicle of vehicles) {
+        vehicle.group.visible =
+            vehicleMode && vehicle.active;
+
+        if (!vehicleMode) {
+            continue;
+        }
+
+        if (!vehicle.active) {
+            vehicle.respawnTimer -= delta;
+
+            if (vehicle.respawnTimer <= 0) {
+                respawnVehicle(vehicle);
+            }
+
+            continue;
+        }
+
+        const radiusX = 22 + vehicle.lane;
+        const radiusZ = 19 + vehicle.lane;
+
+        const routeSpeed = Math.hypot(
+            radiusX * Math.sin(vehicle.progress),
+            radiusZ * Math.cos(vehicle.progress)
+        );
+
+        vehicle.progress +=
+            vehicle.speed * delta / routeSpeed;
+
+        vehicle.progress %= Math.PI * 2;
+
+        const position = getVehicleRoute(
+            vehicle,
+            vehicle.progress
+        );
+
+        const nextPosition = getVehicleRoute(
+            vehicle,
+            vehicle.progress + 0.01
+        );
+
+        const direction = nextPosition
+            .clone()
+            .sub(position)
+            .normalize();
+
+        vehicle.group.position.copy(position);
+
+        vehicle.group.rotation.y = Math.atan2(
+            -direction.x,
+            -direction.z
+        );
+
+        // Rotate wheels
+        for (const wheel of vehicle.wheels) {
+            wheel.rotation.x -=
+                vehicle.speed * delta / 0.40;
+        }
+
+        vehicle.group.updateMatrixWorld(true);
+    }
+}
+
+// Vehicle and occupant damage
+function damageVehiclePart(part) {
+    const vehicle = part.userData.vehicle;
+
+    if (!vehicle.active) return;
+
+    const occupant = part.userData.occupant;
+
+    let damage = weaponDamage[currentWeapon];
+
+    hitmarkerTimer = 0.15;
+
+    // Damage an occupant
+    if (occupant) {
+        if (!occupant.active) return;
+
+        if (
+            part.userData.vehiclePart ===
+            'occupantHead'
+        ) {
+            damage *= botSettings.headshotMultiplier;
+            headshots++;
+        }
+
+        occupant.health -= damage;
+
+        if (occupant.health <= 0) {
+            occupant.active = false;
+
+            for (const bodyPart of occupant.parts) {
+                bodyPart.visible = false;
+            }
+
+            occupantKills++;
+            kills++;
+        }
+
+        return;
+    }
+
+    // Damage the vehicle itself
+    vehicle.health -= damage;
+
+    if (vehicle.health <= 0) {
+        destroyVehicle(vehicle);
+    }
+}
+
+// Destroy vehicle
+function destroyVehicle(vehicle) {
+    vehicle.active = false;
+    vehicle.group.visible = false;
+
+    vehicle.respawnTimer =
+        vehicleSettings.respawnTime;
+
+    vehicleKills++;
+
+    for (const occupant of vehicle.occupants) {
+        if (occupant.active) {
+            occupant.active = false;
+            occupantKills++;
+            kills++;
+        }
+
+        for (const part of occupant.parts) {
+            part.visible = false;
+        }
+    }
+}
+
+// Respawn vehicle
+function respawnVehicle(vehicle) {
+    vehicle.health = vehicleSettings.health;
+    vehicle.active = true;
+    vehicle.respawnTimer = 0;
+
+    vehicle.progress =
+        Math.random() * Math.PI * 2;
+
+    vehicle.speed = THREE.MathUtils.randFloat(
+        vehicleSettings.minSpeed,
+        vehicleSettings.maxSpeed
+    );
+
+    for (const occupant of vehicle.occupants) {
+        occupant.health =
+            vehicleSettings.occupantHealth;
+
+        occupant.active = true;
+
+        for (const part of occupant.parts) {
+            part.visible = true;
+        }
+    }
+
+    vehicle.group.position.copy(
+        getVehicleRoute(
+            vehicle,
+            vehicle.progress
+        )
+    );
+
+    vehicle.group.visible = vehicleMode;
+    vehicle.group.updateMatrixWorld(true);
+}
+
+// Get active vehicle hitboxes
+function getActiveVehicleHitboxes() {
+    if (!vehicleMode) return [];
+
+    return vehicleHitboxes.filter(part => {
+        const vehicle = part.userData.vehicle;
+        const occupant = part.userData.occupant;
+
+        return vehicle.active &&
+            (!occupant || occupant.active);
+    });
+}
+
+// Spawn vehicles
+createVehicle(0x3366aa, 0, 0);
+createVehicle(0xcc3333, 2.1, 3);
+createVehicle(0xdddddd, 4.2, 6);
+
+// Initialize vehicle positions
+for (const vehicle of vehicles) {
+    vehicle.group.position.copy(
+        getVehicleRoute(
+            vehicle,
+            vehicle.progress
+        )
+    );
+
+    vehicle.group.updateMatrixWorld(true);
+}
+
 // Third-person camera settings
 let aiming = false;
 
@@ -2183,6 +2628,7 @@ function animate() {
     updateCharacterAnimation(delta);
     updateCamera(delta);
     updateBots(delta);
+    updateVehicles(delta);
     updateWeapon(delta);
     updateTargets(delta);
     updateHitmarker(delta);
@@ -2192,7 +2638,7 @@ function animate() {
         renderer.domElement;
 
     hud.innerHTML =
-        'RunLab - Combat Test' +
+        'RunLab - Vehicle Test' +
 
         '<br>Training: ' +
             (combatMode ? 'COMBAT' : 'PASSIVE') +
@@ -2248,7 +2694,18 @@ function animate() {
         '<br>Kills: ' + kills +
         '<br>Bot kills: ' + botKills +
         '<br>Headshots: ' + headshots +
-
+        '<br>Vehicles: ' +
+            (vehicleMode ? 'ON' : 'OFF') +
+        
+        '<br>Vehicle kills: ' + vehicleKills +
+        
+        '<br>Occupant kills: ' + occupantKills +
+        
+        '<br>Active vehicles: ' +
+            (vehicleMode
+                ? vehicles.filter(v => v.active).length
+                : 0) +
+            ' / ' + vehicles.length +
         '<br>Active bots: ' +
             bots.filter(bot => bot.active).length +
             ' / ' + bots.length +
@@ -2269,7 +2726,8 @@ function animate() {
         '<br>WASD | Shift | Space | Q | R' +
         '<br>1: Rifle | 2: SMG | 3: Pistol' +
         '<br>U: Unlimited Ammo | T: Reset Stats' +
-        '<br>B: Combat | N: Difficulty | H: Heal';
+        '<br>B: Combat | N: Difficulty | H: Heal' +
+        '<br>V: Toggle Vehicles';
 
     renderer.render(scene, camera);
 }
