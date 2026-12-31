@@ -590,6 +590,8 @@ function damageTarget(target) {
 
 // Target respawning
 function updateTargets(delta) {
+    if (!stationaryMode) return;
+
     for (const collider of colliders) {
         const target = collider.mesh;
 
