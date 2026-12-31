@@ -2384,8 +2384,15 @@ function damageVehiclePart(part) {
 
             occupantKills++;
             kills++;
+            // Check if all occupants have been eliminated
+            const allOccupantsDead = vehicle.occupants.every(
+                occupant => !occupant.active
+            );
+            
+            if (allOccupantsDead) {
+                destroyVehicle(vehicle);
+            }
         }
-
         return;
     }
 
