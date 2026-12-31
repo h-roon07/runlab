@@ -102,6 +102,11 @@ const player = new THREE.Group();
 player.position.set(0, 0, 8);
 scene.add(player);
 
+// Separate visual model from player physics
+const playerModel = new THREE.Group();
+
+player.add(playerModel);
+
 function bodyPart(w, h, d, x, y, z, color) {
     const part = new THREE.Mesh(
         new THREE.BoxGeometry(w, h, d),
@@ -109,7 +114,7 @@ function bodyPart(w, h, d, x, y, z, color) {
     );
 
     part.position.set(x, y, z);
-    player.add(part);
+    playerModel.add(part);
 
     return part;
 }
@@ -150,7 +155,7 @@ const rightLeg = bodyPart(
 
 // Weapon model
 const weapon = new THREE.Group();
-player.add(weapon);
+playerModel.add(weapon);
 
 function weaponPart(w, h, d, x, y, z, color) {
     const part = new THREE.Mesh(
@@ -462,7 +467,7 @@ function updateTracers(delta) {
 }
 
 function shoot() {
-    if (!playerAlive) return;
+    if (!playerAlive || knockedDown) return;
     if (
         reloading ||
         (!unlimitedAmmo && ammo <= 0) ||
@@ -507,10 +512,11 @@ function shoot() {
     const hits = shootingRay.intersectObjects([
         ground,
         ...colliders
-            .filter(c => c.mesh.userData.active)
+            .filter(isActiveCollider)
             .map(c => c.mesh),
-        ...botHitboxes
-            .filter(part => part.userData.bot.active),
+        ...botHitboxes.filter(part =>
+            infantryMode && part.userData.bot.active
+        ),
         ...getActiveVehicleHitboxes()
     ]);
 
@@ -645,7 +651,7 @@ function createHitMarker(position) {
 
 // Reloading
 function startReload() {
-    if (!playerAlive) return;
+    if (!playerAlive || knockedDown) return;
     if (reloading) return;
     if (ammo === weaponSettings.magazineSize) return;
     if (reserveAmmo <= 0) return;
@@ -776,7 +782,11 @@ function playHitSound() {
 
 // Shooting controls
 renderer.domElement.addEventListener('mousedown', (event) => {
-    if (event.button === 0) {
+    if (
+        event.button === 0 &&
+        playerAlive &&
+        !knockedDown
+    ) {
         firing = true;
         shoot();
     }
@@ -872,21 +882,54 @@ window.addEventListener('keydown', (event) => {
     }
 });
 
-// Vehicle training controls
+// Training mode management
+function applyTrainingMode() {
+    infantryMode =
+        trainingMode === 0 ||
+        trainingMode === 2;
+
+    vehicleMode =
+        trainingMode === 1 ||
+        trainingMode === 2;
+
+    stationaryMode = trainingMode === 3;
+
+    for (const bot of bots) {
+        bot.group.visible =
+            infantryMode && bot.active;
+
+        bot.reactionTimer = 0;
+        bot.fireTimer = 1;
+    }
+
+    for (const vehicle of vehicles) {
+        vehicle.group.visible =
+            vehicleMode && vehicle.active;
+    }
+
+    for (const collider of colliders) {
+        const target = collider.mesh;
+
+        if (target.userData.isTarget) {
+            target.visible =
+                stationaryMode &&
+                target.userData.active;
+        }
+    }
+}
+
+// Training mode controls
 window.addEventListener('keydown', (event) => {
     if (event.repeat) return;
 
-    // Toggle vehicle training
     if (event.code === 'KeyV') {
-        vehicleMode = !vehicleMode;
+        trainingMode =
+            (trainingMode + 1) %
+            trainingModes.length;
 
-        for (const vehicle of vehicles) {
-            vehicle.group.visible =
-                vehicleMode && vehicle.active;
-        }
+        applyTrainingMode();
     }
 
-    // Reset vehicle statistics
     if (event.code === 'KeyT') {
         vehicleKills = 0;
         occupantKills = 0;
@@ -957,6 +1000,55 @@ document.addEventListener('pointermove', (event) => {
 const playerRadius = 0.38;
 const playerHeight = 1.8;
 
+// Vehicle collision dimensions
+const vehicleCollision = {
+    halfWidth: 1.10,
+    halfLength: 2.10,
+    height: 1.91
+};
+
+// Check overlap with a vehicle
+function overlapsVehicle(vehicle, x, z) {
+    if (!vehicleMode || !vehicle.active) {
+        return false;
+    }
+
+    if (
+        player.position.y >=
+        vehicleCollision.height
+    ) {
+        return false;
+    }
+
+    const local = vehicle.group.worldToLocal(
+        new THREE.Vector3(
+            x,
+            player.position.y,
+            z
+        )
+    );
+
+    return (
+        Math.abs(local.x) <
+            vehicleCollision.halfWidth +
+            playerRadius &&
+
+        Math.abs(local.z) <
+            vehicleCollision.halfLength +
+            playerRadius
+    );
+}
+
+function isActiveCollider(collider) {
+    const mesh = collider.mesh;
+
+    return mesh.userData.active &&
+        (
+            !mesh.userData.isTarget ||
+            stationaryMode
+        );
+}
+
 function canMoveTo(x, z) {
     const bounds = new THREE.Box3(
         new THREE.Vector3(
@@ -978,13 +1070,20 @@ function canMoveTo(x, z) {
 
     // Check solid objects
     for (const collider of colliders) {
-        if (!collider.mesh.userData.active) continue;
+        if (!isActiveCollider(collider)) continue;
     
         if (bounds.intersectsBox(collider.bounds)) {
             return false;
         }
     }
 
+    // Prevent walking through vehicles
+    for (const vehicle of vehicles) {
+        if (overlapsVehicle(vehicle, x, z)) {
+            return false;
+        }
+    }
+    
     return true;
 }
 
@@ -1014,6 +1113,20 @@ let sprinting = false;
 // Player physics
 let verticalVelocity = 0;
 let grounded = true;
+
+// Vehicle knockdown system
+const knockdownSettings = {
+    duration: 2.5,
+    fallTime: 0.35,
+    recoveryTime: 0.8,
+    minimumImpactSpeed: 2,
+    recoveryProtection: 0.75
+};
+
+let knockedDown = false;
+let knockdownTimer = 0;
+let knockdownProtection = 0;
+let knockdownAngle = 0;
 
 // Update horizontal movement
 function updateMovement(delta) {
@@ -1129,6 +1242,7 @@ function updateMovement(delta) {
 
 // Movement state tracking
 function updateMovementState() {
+    if (knockedDown) return;
     if (!grounded) {
         movementState = verticalVelocity > 0
             ? 'Jumping'
@@ -1149,7 +1263,12 @@ window.addEventListener('keydown', (event) => {
     if (event.code === 'Space') {
         event.preventDefault();
 
-        if (playerAlive && grounded && !event.repeat) {
+        if (
+            playerAlive &&
+            grounded &&
+            !knockedDown &&
+            !event.repeat
+        ) {
             verticalVelocity =
                 movementSettings.jumpSpeed;
 
@@ -1185,7 +1304,7 @@ function updatePhysics(delta) {
         let landingHeight = 0;
 
         for (const collider of colliders) {
-            if (!collider.mesh.userData.active) {
+            if (!isActiveCollider(collider)) {
                 continue;
             }
 
@@ -1216,7 +1335,7 @@ function updatePhysics(delta) {
     // Prevent jumping through ceilings
     if (verticalVelocity > 0) {
         for (const collider of colliders) {
-            if (!collider.mesh.userData.active) {
+            if (!isActiveCollider(collider)) {
                 continue;
             }
 
@@ -1246,6 +1365,103 @@ function updatePhysics(delta) {
     updateMovementState();
 }
 
+// Start vehicle knockdown
+function knockDownPlayer() {
+    if (
+        !playerAlive ||
+        knockedDown ||
+        knockdownProtection > 0
+    ) {
+        return;
+    }
+
+    knockedDown = true;
+    knockdownTimer = knockdownSettings.duration;
+
+    firing = false;
+    aiming = false;
+    sprinting = false;
+
+    reloading = false;
+    reloadTimer = 0;
+
+    velocity.set(0, 0, 0);
+    verticalVelocity = 0;
+    movementSpeed = 0;
+
+    movementState = 'Knocked Down';
+}
+
+// Update knockdown animation
+function updateKnockdown(delta) {
+    knockdownProtection = Math.max(
+        0,
+        knockdownProtection - delta
+    );
+
+    if (!knockedDown) {
+        knockdownAngle = 0;
+        return;
+    }
+
+    knockdownTimer = Math.max(
+        0,
+        knockdownTimer - delta
+    );
+
+    const elapsed =
+        knockdownSettings.duration -
+        knockdownTimer;
+
+    const recoveryStart =
+        knockdownSettings.duration -
+        knockdownSettings.recoveryTime;
+
+    if (elapsed < knockdownSettings.fallTime) {
+        // Fall backwards
+        const progress =
+            elapsed / knockdownSettings.fallTime;
+
+        knockdownAngle =
+            -Math.PI / 2 *
+            THREE.MathUtils.smoothstep(
+                progress, 0, 1
+            );
+
+        movementState = 'Falling Back';
+
+    } else if (elapsed < recoveryStart) {
+        // Lie on back
+        knockdownAngle = -Math.PI / 2;
+
+        movementState = 'Knocked Down';
+
+    } else {
+        // Get back up
+        const progress =
+            (elapsed - recoveryStart) /
+            knockdownSettings.recoveryTime;
+
+        knockdownAngle =
+            -Math.PI / 2 *
+            (1 - THREE.MathUtils.smoothstep(
+                progress, 0, 1
+            ));
+
+        movementState = 'Getting Up';
+    }
+
+    if (knockdownTimer <= 0) {
+        knockedDown = false;
+        knockdownAngle = 0;
+
+        knockdownProtection =
+            knockdownSettings.recoveryProtection;
+
+        movementState = 'Idle';
+    }
+}
+
 // Character animation system
 let animationTime = 0;
 let animationBlend = 0;
@@ -1254,6 +1470,42 @@ let bodyBob = 0;
 let weaponBob = 0;
 
 function updateCharacterAnimation(delta) {
+    if (knockedDown) {
+        playerModel.rotation.x = knockdownAngle;
+    
+        playerModel.position.y =
+            Math.abs(Math.sin(knockdownAngle)) *
+            0.25;
+    
+        leftLeg.rotation.x = 0;
+        rightLeg.rotation.x = 0;
+    
+        leftArm.rotation.x = 0;
+        rightArm.rotation.x = 0;
+    
+        torso.rotation.x = 0;
+    
+        bodyBob = 0;
+        weaponBob = 0;
+    
+        head.position.y = 1.65;
+        torso.position.y = 1.23;
+    
+        leftArm.position.y = 1.20;
+        rightArm.position.y = 1.20;
+    
+        weapon.position.y = 1.35;
+        weapon.visible = false;
+    
+        return;
+    }
+    
+    playerModel.rotation.x = 0;
+    playerModel.position.y = 0;
+    
+    weapon.visible = true;
+
+    
     const smooth = 1 - Math.exp(-12 * delta);
 
     const moving =
@@ -1650,7 +1902,7 @@ function canBotMoveTo(bot, x, z) {
 
     // Avoid solid objects
     for (const collider of colliders) {
-        if (!collider.mesh.userData.active) {
+        if (!isActiveCollider(collider)) {
             continue;
         }
 
@@ -1693,6 +1945,7 @@ function canBotMoveTo(bot, x, z) {
 
 // Bot movement and animation
 function updateBots(delta) {
+    if (!infantryMode) return;
     for (const bot of bots) {
         if (!bot.active) {
             bot.respawnTimer -= delta;
@@ -1904,8 +2157,10 @@ function updateBotCombat(bot, delta) {
 
     const obstacles = enemyRay.intersectObjects([
         ...colliders
-            .filter(c => c.mesh.userData.active)
-            .map(c => c.mesh)
+            .filter(isActiveCollider)
+            .map(c => c.mesh),
+    
+        ...getVehicleObstacles()
     ]);
 
     if (obstacles.length > 0) {
@@ -2024,6 +2279,17 @@ function respawnPlayer() {
     reloadTimer = 0;
     fireCooldown = 0;
     firing = false;
+
+    // Reset knockdown state
+    knockedDown = false;
+    knockdownTimer = 0;
+    knockdownAngle = 0;
+    knockdownProtection = 0;
+    
+    playerModel.rotation.x = 0;
+    playerModel.position.y = 0;
+    
+    weapon.visible = true;
 }
 
 // Update player combat state
@@ -2079,6 +2345,18 @@ const vehicles = [];
 const vehicleHitboxes = [];
 
 let vehicleMode = false;
+let infantryMode = true;
+let stationaryMode = false;
+
+let trainingMode = 0;
+
+const trainingModes = [
+    'Infantry',
+    'Vehicles',
+    'Combined',
+    'Stationary Targets'
+];
+
 let vehicleKills = 0;
 let occupantKills = 0;
 
@@ -2514,6 +2792,82 @@ function updateVehicles(delta) {
     }
 }
 
+// Resolve vehicle impacts
+function resolveVehicleCollisions() {
+    if (!vehicleMode || !playerAlive) return;
+
+    for (const vehicle of vehicles) {
+        if (!overlapsVehicle(
+            vehicle,
+            player.position.x,
+            player.position.z
+        )) {
+            continue;
+        }
+
+        // Moving vehicles knock down the player
+        if (
+            vehicle.speed >=
+            knockdownSettings.minimumImpactSpeed
+        ) {
+            knockDownPlayer();
+        }
+
+        const local = vehicle.group.worldToLocal(
+            player.position.clone()
+        );
+
+        const halfWidth =
+            vehicleCollision.halfWidth +
+            playerRadius + 0.05;
+
+        const halfLength =
+            vehicleCollision.halfLength +
+            playerRadius + 0.05;
+
+        // Find a position outside the vehicle
+        const candidates = [
+            new THREE.Vector3(
+                halfWidth, local.y, local.z
+            ),
+
+            new THREE.Vector3(
+                -halfWidth, local.y, local.z
+            ),
+
+            new THREE.Vector3(
+                local.x, local.y, halfLength
+            ),
+
+            new THREE.Vector3(
+                local.x, local.y, -halfLength
+            )
+        ];
+
+        candidates.sort((a, b) =>
+            a.distanceToSquared(local) -
+            b.distanceToSquared(local)
+        );
+
+        for (const candidate of candidates) {
+            const world =
+                vehicle.group.localToWorld(
+                    candidate
+                );
+
+            if (canMoveTo(world.x, world.z)) {
+                player.position.x = world.x;
+                player.position.z = world.z;
+
+                velocity.set(0, 0, 0);
+                movementSpeed = 0;
+
+                break;
+            }
+        }
+    }
+}
+
 // Vehicle and occupant damage
 
 function damageVehiclePart(part) {
@@ -2659,6 +3013,13 @@ function getActiveVehicleHitboxes() {
     });
 }
 
+// Solid vehicle surfaces
+function getVehicleObstacles() {
+    return getActiveVehicleHitboxes().filter(
+        part => !part.userData.occupant
+    );
+}
+
 // Spawn vehicles
 createVehicle(0x3366aa, 0, 0);
 createVehicle(0xcc3333, 2.1, 3);
@@ -2689,7 +3050,11 @@ const aimCamera = {
 
 // Right-click to aim
 window.addEventListener('mousedown', (event) => {
-    if (event.button === 2) {
+    if (
+        event.button === 2 &&
+        playerAlive &&
+        !knockedDown
+    ) {
         aiming = true;
     }
 });
@@ -2710,7 +3075,12 @@ window.addEventListener('blur', () => {
 
 // Alternative aiming key for iPad testing
 window.addEventListener('keydown', (event) => {
-    if (event.code === 'KeyQ' && !event.repeat) {
+    if (
+        event.code === 'KeyQ' &&
+        !event.repeat &&
+        playerAlive &&
+        !knockedDown
+    ) {
         aiming = !aiming;
     }
 });
@@ -2721,9 +3091,16 @@ let cameraShoulder = normalCamera.shoulder;
 let cameraHeight = normalCamera.height;
 
 function updateCamera(delta) {
-    const settings = aiming
-        ? aimCamera
-        : normalCamera;
+    const settings = knockedDown
+        ? {
+            distance: 3.2,
+            shoulder: 0.55,
+            height: 0.85,
+            fov: 65
+        }
+        : aiming
+            ? aimCamera
+            : normalCamera;
 
     const smooth = 1 - Math.exp(-15 * delta);
 
@@ -2775,9 +3152,12 @@ function updateCamera(delta) {
 
     const hits = raycaster.intersectObjects([
         ground,
+    
         ...colliders
-            .filter(c => c.mesh.userData.active)
-            .map(c => c.mesh)
+            .filter(isActiveCollider)
+            .map(c => c.mesh),
+    
+        ...getVehicleObstacles()
     ]);
 
     // Bring camera closer if obstructed
@@ -2802,16 +3182,22 @@ function animate() {
     );
 
     updatePlayerCombat(delta);
-
+    updateKnockdown(delta);
+    
     if (playerAlive) {
-        updateMovement(delta);
+        if (!knockedDown) {
+            updateMovement(delta);
+        }
+    
         updatePhysics(delta);
     }
-
+    
+    updateVehicles(delta);
+    resolveVehicleCollisions();
+    
     updateCharacterAnimation(delta);
     updateCamera(delta);
     updateBots(delta);
-    updateVehicles(delta);
     updateWeapon(delta);
     updateTargets(delta);
     updateHitmarker(delta);
@@ -2821,7 +3207,15 @@ function animate() {
         renderer.domElement;
 
     hud.innerHTML =
-        'RunLab - Vehicle Test' +
+        'RunLab - Training Arena' +
+        
+        '<br>Practice: ' +
+            trainingModes[trainingMode] +
+        
+        '<br>Knockdown: ' +
+            (knockedDown
+                ? knockdownTimer.toFixed(1) + 's'
+                : 'NO') +
 
         '<br>Training: ' +
             (combatMode ? 'COMBAT' : 'PASSIVE') +
@@ -2890,7 +3284,9 @@ function animate() {
                 : 0) +
             ' / ' + vehicles.length +
         '<br>Active bots: ' +
-            bots.filter(bot => bot.active).length +
+            (infantryMode
+                ? bots.filter(bot => bot.active).length
+                : 0) +
             ' / ' + bots.length +
 
         '<br>Accuracy: ' +
@@ -2910,11 +3306,12 @@ function animate() {
         '<br>1: Rifle | 2: SMG | 3: Pistol' +
         '<br>U: Unlimited Ammo | T: Reset Stats' +
         '<br>B: Combat | N: Difficulty | H: Heal' +
-        '<br>V: Toggle Vehicles';
+        '<br>V: Cycle Training Mode';
 
     renderer.render(scene, camera);
 }
 
+applyTrainingMode();
 animate();
 
 // Handle screen resizing
