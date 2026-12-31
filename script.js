@@ -525,10 +525,14 @@ function shoot() {
         endPoint = hit.point.clone();
 
         if (hit.object.userData.vehicle) {
-            totalHits++;
+            const occupant = hit.object.userData.occupant;
         
-            damageVehiclePart(hit.object);
-            playHitSound();
+            if (occupant && occupant.active) {
+                totalHits++;
+        
+                damageVehiclePart(hit.object);
+                playHitSound();
+            }
         
         } else if (hit.object.userData.bot) {
             totalHits++;
@@ -2079,8 +2083,8 @@ let vehicleKills = 0;
 let occupantKills = 0;
 
 const vehicleSettings = {
-    health: 500,
     occupantHealth: 100,
+    despawnTime: 2,
     respawnTime: 3,
     minSpeed: 8,
     maxSpeed: 15
@@ -2182,7 +2186,8 @@ function createVehicle(color, progress, lane) {
 
     const vehicle = {
         group: group,
-        health: vehicleSettings.health,
+        cleared: false,
+        despawnTimer: 0,
         active: true,
         respawnTimer: 0,
         progress: progress,
@@ -2304,6 +2309,16 @@ function updateVehicles(delta) {
             continue;
         }
 
+        // Despawn after both occupants are eliminated
+        if (vehicle.cleared) {
+            vehicle.despawnTimer -= delta;
+        
+            if (vehicle.despawnTimer <= 0) {
+                despawnVehicle(vehicle);
+                continue;
+            }
+        }
+        
         const radiusX = 22 + vehicle.lane;
         const radiusZ = 19 + vehicle.lane;
 
@@ -2350,86 +2365,70 @@ function updateVehicles(delta) {
 }
 
 // Vehicle and occupant damage
+
 function damageVehiclePart(part) {
     const vehicle = part.userData.vehicle;
-
-    if (!vehicle.active) return;
-
     const occupant = part.userData.occupant;
+
+    if (!vehicle.active || vehicle.cleared) return;
+
+    // Vehicles cannot take damage
+    if (!occupant || !occupant.active) return;
 
     let damage = weaponDamage[currentWeapon];
 
     hitmarkerTimer = 0.15;
 
-    // Damage an occupant
-    if (occupant) {
-        if (!occupant.active) return;
-
-        if (
-            part.userData.vehiclePart ===
-            'occupantHead'
-        ) {
-            damage *= botSettings.headshotMultiplier;
-            headshots++;
-        }
-
-        occupant.health -= damage;
-
-        if (occupant.health <= 0) {
-            occupant.active = false;
-
-            for (const bodyPart of occupant.parts) {
-                bodyPart.visible = false;
-            }
-
-            occupantKills++;
-            kills++;
-            // Check if all occupants have been eliminated
-            const allOccupantsDead = vehicle.occupants.every(
-                occupant => !occupant.active
-            );
-            
-            if (allOccupantsDead) {
-                destroyVehicle(vehicle);
-            }
-        }
-        return;
+    if (
+        part.userData.vehiclePart ===
+        'occupantHead'
+    ) {
+        damage *= botSettings.headshotMultiplier;
+        headshots++;
     }
 
-    // Damage the vehicle itself
-    vehicle.health -= damage;
+    occupant.health -= damage;
 
-    if (vehicle.health <= 0) {
-        destroyVehicle(vehicle);
+    if (occupant.health <= 0) {
+        occupant.active = false;
+
+        for (const bodyPart of occupant.parts) {
+            bodyPart.visible = false;
+        }
+
+        occupantKills++;
+        kills++;
+
+        // Check if both occupants are eliminated
+        const allOccupantsDead =
+            vehicle.occupants.every(
+                occupant => !occupant.active
+            );
+
+        if (allOccupantsDead) {
+            vehicle.cleared = true;
+
+            vehicle.despawnTimer =
+                vehicleSettings.despawnTime;
+
+            vehicleKills++;
+        }
     }
 }
 
-// Destroy vehicle
-function destroyVehicle(vehicle) {
+// Despawn cleared vehicle
+function despawnVehicle(vehicle) {
     vehicle.active = false;
     vehicle.group.visible = false;
 
     vehicle.respawnTimer =
         vehicleSettings.respawnTime;
-
-    vehicleKills++;
-
-    for (const occupant of vehicle.occupants) {
-        if (occupant.active) {
-            occupant.active = false;
-            occupantKills++;
-            kills++;
-        }
-
-        for (const part of occupant.parts) {
-            part.visible = false;
-        }
-    }
 }
 
 // Respawn vehicle
 function respawnVehicle(vehicle) {
-    vehicle.health = vehicleSettings.health;
+    vehicle.cleared = false;
+    vehicle.despawnTimer = 0;
     vehicle.active = true;
     vehicle.respawnTimer = 0;
 
