@@ -2087,7 +2087,12 @@ const vehicleSettings = {
     despawnTime: 2,
     respawnTime: 3,
     minSpeed: 8,
-    maxSpeed: 15
+    maxSpeed: 15,
+    acceleration: 3,
+    braking: 5,
+    driverlessBraking: 3,
+    minSpeedChangeTime: 2,
+    maxSpeedChangeTime: 5
 };
 
 // Create vehicle components
@@ -2111,8 +2116,9 @@ function createVehiclePart(
 }
 
 // Create vehicle occupants
-function createOccupant(vehicle, x, z) {
+function createOccupant(vehicle, x, z, role) {
     const occupant = {
+        role: role,
         health: vehicleSettings.occupantHealth,
         active: true,
         parts: []
@@ -2143,11 +2149,14 @@ function createOccupant(vehicle, x, z) {
     vehicle.occupants.push(occupant);
 }
 
-// Create wheels
+// Create vehicle wheel
 function createVehicleWheel(vehicle, x, z) {
-    const pivot = new THREE.Group();
+    const steeringPivot = new THREE.Group();
 
-    pivot.position.set(x, 0.40, z);
+    steeringPivot.position.set(x, 0.40, z);
+
+    const rollingPivot = new THREE.Group();
+    steeringPivot.add(rollingPivot);
 
     const wheel = new THREE.Mesh(
         new THREE.CylinderGeometry(
@@ -2160,7 +2169,7 @@ function createVehicleWheel(vehicle, x, z) {
 
     wheel.rotation.z = Math.PI / 2;
 
-    pivot.add(wheel);
+    rollingPivot.add(wheel);
 
     const hub = new THREE.Mesh(
         new THREE.CylinderGeometry(
@@ -2172,10 +2181,38 @@ function createVehicleWheel(vehicle, x, z) {
     );
 
     hub.rotation.z = Math.PI / 2;
-    pivot.add(hub);
 
-    vehicle.group.add(pivot);
-    vehicle.wheels.push(pivot);
+    rollingPivot.add(hub);
+
+    // Visible wheel detail
+    for (let i = 0; i < 5; i++) {
+        const angle = i * Math.PI * 2 / 5;
+
+        const detail = new THREE.Mesh(
+            new THREE.BoxGeometry(
+                0.025, 0.045, 0.045
+            ),
+            new THREE.MeshStandardMaterial({
+                color: 0x333333
+            })
+        );
+
+        detail.position.set(
+            Math.sign(x) * 0.16,
+            Math.cos(angle) * 0.12,
+            Math.sin(angle) * 0.12
+        );
+
+        rollingPivot.add(detail);
+    }
+
+    vehicle.group.add(steeringPivot);
+
+    vehicle.wheels.push({
+        steering: steeringPivot,
+        rolling: rollingPivot,
+        front: z < 0
+    });
 }
 
 // Create a vehicle
@@ -2192,10 +2229,19 @@ function createVehicle(color, progress, lane) {
         respawnTimer: 0,
         progress: progress,
         lane: lane,
-        speed: THREE.MathUtils.randFloat(
+        speed: 0,
+        
+        targetSpeed: THREE.MathUtils.randFloat(
             vehicleSettings.minSpeed,
             vehicleSettings.maxSpeed
         ),
+        
+        speedChangeTimer: THREE.MathUtils.randFloat(
+            vehicleSettings.minSpeedChangeTime,
+            vehicleSettings.maxSpeedChangeTime
+        ),
+        
+        direction: lane === 3 ? -1 : 1,
         wheels: [],
         occupants: []
     };
@@ -2267,8 +2313,13 @@ function createVehicle(color, progress, lane) {
     createVehicleWheel(vehicle, 0.95, 1.35);
 
     // Driver and passenger
-    createOccupant(vehicle, -0.43, -0.35);
-    createOccupant(vehicle, 0.43, -0.35);
+    createOccupant(
+        vehicle, -0.43, -0.35, 'driver'
+    );
+    
+    createOccupant(
+        vehicle, 0.43, -0.35, 'passenger'
+    );
 
     group.visible = vehicleMode;
 
@@ -2289,6 +2340,119 @@ function getVehicleRoute(vehicle, progress) {
     );
 }
 
+
+// Update vehicle speed
+function updateVehicleSpeed(vehicle, delta) {
+    const driver = vehicle.occupants.find(
+        occupant => occupant.role === 'driver'
+    );
+
+    const driverAlive = driver && driver.active;
+
+    // Gradually stop without a driver
+    if (!driverAlive) {
+        vehicle.targetSpeed = 0;
+
+        vehicle.speed = Math.max(
+            0,
+            vehicle.speed -
+                vehicleSettings.driverlessBraking * delta
+        );
+
+        return;
+    }
+
+    // Periodically choose a new driving speed
+    vehicle.speedChangeTimer -= delta;
+
+    if (vehicle.speedChangeTimer <= 0) {
+        vehicle.targetSpeed =
+            THREE.MathUtils.randFloat(
+                vehicleSettings.minSpeed,
+                vehicleSettings.maxSpeed
+            );
+
+        vehicle.speedChangeTimer =
+            THREE.MathUtils.randFloat(
+                vehicleSettings.minSpeedChangeTime,
+                vehicleSettings.maxSpeedChangeTime
+            );
+    }
+
+    // Accelerate smoothly
+    if (vehicle.speed < vehicle.targetSpeed) {
+        vehicle.speed = Math.min(
+            vehicle.targetSpeed,
+            vehicle.speed +
+                vehicleSettings.acceleration * delta
+        );
+
+    // Brake smoothly
+    } else {
+        vehicle.speed = Math.max(
+            vehicle.targetSpeed,
+            vehicle.speed -
+                vehicleSettings.braking * delta
+        );
+    }
+}
+
+// Update vehicle speed
+function updateVehicleSpeed(vehicle, delta) {
+    const driver = vehicle.occupants.find(
+        occupant => occupant.role === 'driver'
+    );
+
+    const driverAlive = driver && driver.active;
+
+    // Gradually stop without a driver
+    if (!driverAlive) {
+        vehicle.targetSpeed = 0;
+
+        vehicle.speed = Math.max(
+            0,
+            vehicle.speed -
+                vehicleSettings.driverlessBraking * delta
+        );
+
+        return;
+    }
+
+    // Periodically choose a new driving speed
+    vehicle.speedChangeTimer -= delta;
+
+    if (vehicle.speedChangeTimer <= 0) {
+        vehicle.targetSpeed =
+            THREE.MathUtils.randFloat(
+                vehicleSettings.minSpeed,
+                vehicleSettings.maxSpeed
+            );
+
+        vehicle.speedChangeTimer =
+            THREE.MathUtils.randFloat(
+                vehicleSettings.minSpeedChangeTime,
+                vehicleSettings.maxSpeedChangeTime
+            );
+    }
+
+    // Accelerate smoothly
+    if (vehicle.speed < vehicle.targetSpeed) {
+        vehicle.speed = Math.min(
+            vehicle.targetSpeed,
+            vehicle.speed +
+                vehicleSettings.acceleration * delta
+        );
+
+    // Brake smoothly
+    } else {
+        vehicle.speed = Math.max(
+            vehicle.targetSpeed,
+            vehicle.speed -
+                vehicleSettings.braking * delta
+        );
+    }
+}
+
 // Update moving vehicles
 function updateVehicles(delta) {
     for (const vehicle of vehicles) {
@@ -2299,6 +2463,7 @@ function updateVehicles(delta) {
             continue;
         }
 
+        // Respawn inactive vehicles
         if (!vehicle.active) {
             vehicle.respawnTimer -= delta;
 
@@ -2309,16 +2474,19 @@ function updateVehicles(delta) {
             continue;
         }
 
-        // Despawn after both occupants are eliminated
+        // Despawn after both occupants die
         if (vehicle.cleared) {
             vehicle.despawnTimer -= delta;
-        
+
             if (vehicle.despawnTimer <= 0) {
                 despawnVehicle(vehicle);
                 continue;
             }
         }
-        
+
+        // Acceleration and braking
+        updateVehicleSpeed(vehicle, delta);
+
         const radiusX = 22 + vehicle.lane;
         const radiusZ = 19 + vehicle.lane;
 
@@ -2327,10 +2495,14 @@ function updateVehicles(delta) {
             radiusZ * Math.cos(vehicle.progress)
         );
 
+        // Move along route
         vehicle.progress +=
+            vehicle.direction *
             vehicle.speed * delta / routeSpeed;
 
-        vehicle.progress %= Math.PI * 2;
+        vehicle.progress =
+            (vehicle.progress + Math.PI * 2) %
+            (Math.PI * 2);
 
         const position = getVehicleRoute(
             vehicle,
@@ -2339,7 +2511,8 @@ function updateVehicles(delta) {
 
         const nextPosition = getVehicleRoute(
             vehicle,
-            vehicle.progress + 0.01
+            vehicle.progress +
+                0.01 * vehicle.direction
         );
 
         const direction = nextPosition
@@ -2349,15 +2522,49 @@ function updateVehicles(delta) {
 
         vehicle.group.position.copy(position);
 
-        vehicle.group.rotation.y = Math.atan2(
+        // Smooth vehicle rotation
+        const targetYaw = Math.atan2(
             -direction.x,
             -direction.z
         );
 
-        // Rotate wheels
+        const angleDifference = Math.atan2(
+            Math.sin(
+                targetYaw - vehicle.group.rotation.y
+            ),
+            Math.cos(
+                targetYaw - vehicle.group.rotation.y
+            )
+        );
+
+        vehicle.group.rotation.y +=
+            angleDifference *
+            (1 - Math.exp(-15 * delta));
+
+        // Calculate steering angle
+        const curvature =
+            radiusX * radiusZ /
+            Math.pow(routeSpeed, 3);
+
+        const steeringAngle =
+            -vehicle.direction *
+            Math.atan(2.7 * curvature);
+
+        // Wheel rotation and steering
         for (const wheel of vehicle.wheels) {
-            wheel.rotation.x -=
+            wheel.rolling.rotation.x -=
                 vehicle.speed * delta / 0.40;
+
+            if (wheel.front) {
+                wheel.steering.rotation.y =
+                    THREE.MathUtils.lerp(
+                        wheel.steering.rotation.y,
+                        vehicle.speed > 0.01
+                            ? steeringAngle
+                            : 0,
+                        1 - Math.exp(-10 * delta)
+                    );
+            }
         }
 
         vehicle.group.updateMatrixWorld(true);
@@ -2429,17 +2636,28 @@ function despawnVehicle(vehicle) {
 function respawnVehicle(vehicle) {
     vehicle.cleared = false;
     vehicle.despawnTimer = 0;
+
     vehicle.active = true;
     vehicle.respawnTimer = 0;
 
     vehicle.progress =
         Math.random() * Math.PI * 2;
 
-    vehicle.speed = THREE.MathUtils.randFloat(
-        vehicleSettings.minSpeed,
-        vehicleSettings.maxSpeed
-    );
+    vehicle.speed = 0;
 
+    vehicle.targetSpeed =
+        THREE.MathUtils.randFloat(
+            vehicleSettings.minSpeed,
+            vehicleSettings.maxSpeed
+        );
+
+    vehicle.speedChangeTimer =
+        THREE.MathUtils.randFloat(
+            vehicleSettings.minSpeedChangeTime,
+            vehicleSettings.maxSpeedChangeTime
+        );
+
+    // Restore occupants
     for (const occupant of vehicle.occupants) {
         occupant.health =
             vehicleSettings.occupantHealth;
@@ -2451,14 +2669,37 @@ function respawnVehicle(vehicle) {
         }
     }
 
-    vehicle.group.position.copy(
-        getVehicleRoute(
-            vehicle,
-            vehicle.progress
-        )
+    // Reset wheels
+    for (const wheel of vehicle.wheels) {
+        wheel.rolling.rotation.x = 0;
+        wheel.steering.rotation.y = 0;
+    }
+
+    const position = getVehicleRoute(
+        vehicle,
+        vehicle.progress
+    );
+
+    const nextPosition = getVehicleRoute(
+        vehicle,
+        vehicle.progress +
+            0.01 * vehicle.direction
+    );
+
+    const direction = nextPosition
+        .clone()
+        .sub(position)
+        .normalize();
+
+    vehicle.group.position.copy(position);
+
+    vehicle.group.rotation.y = Math.atan2(
+        -direction.x,
+        -direction.z
     );
 
     vehicle.group.visible = vehicleMode;
+
     vehicle.group.updateMatrixWorld(true);
 }
 
@@ -2482,14 +2723,7 @@ createVehicle(0xdddddd, 4.2, 6);
 
 // Initialize vehicle positions
 for (const vehicle of vehicles) {
-    vehicle.group.position.copy(
-        getVehicleRoute(
-            vehicle,
-            vehicle.progress
-        )
-    );
-
-    vehicle.group.updateMatrixWorld(true);
+    respawnVehicle(vehicle);
 }
 
 // Third-person camera settings
