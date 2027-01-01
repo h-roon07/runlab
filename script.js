@@ -1,6 +1,27 @@
 
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
 
+window.addEventListener('error', event => {
+    const errorBox = document.createElement('div');
+
+    Object.assign(errorBox.style, {
+        position: 'fixed',
+        top: '10px',
+        left: '10px',
+        right: '10px',
+        background: '#990000',
+        color: 'white',
+        padding: '15px',
+        zIndex: '99999',
+        fontSize: '16px'
+    });
+
+    errorBox.textContent =
+        event.message + ' | Line: ' + event.lineno;
+
+    document.body.appendChild(errorBox);
+});
+
 // Create the world
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x87ceeb);
