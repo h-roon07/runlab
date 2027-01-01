@@ -445,11 +445,21 @@ function updateRecoil(delta) {
 // Weapon switching
 function switchWeapon(index) {
     if (!isPlaying()) return;
-    if (index === currentWeapon) return;
-    if (index < 0 || index >= weapons.length) return;
+    if (!playerAlive) return;
+
+    // Only two weapons can be equipped
+    if (index < 0 || index >= 2) return;
+
+    if (
+        index === currentWeapon &&
+        equippedSlot === index
+    ) {
+        return;
+    }
 
     // Save current ammunition
     weaponInventory[currentWeapon].ammo = ammo;
+
     weaponInventory[currentWeapon].reserveAmmo =
         reserveAmmo;
 
@@ -458,20 +468,57 @@ function switchWeapon(index) {
     reloadTimer = 0;
     firing = false;
     fireCooldown = 0;
+
     sprayIndex = 0;
     weaponKick = 0;
 
-    // Equip new weapon
+    // Equip selected weapon
     currentWeapon = index;
+    equippedSlot = index;
+
     weaponSettings = weapons[index];
 
     ammo = weaponInventory[index].ammo;
+
     reserveAmmo =
         weaponInventory[index].reserveAmmo;
+
+    weapon.visible = !knockedDown;
 }
 
-// Number keys to switch weapons
-window.addEventListener('keydown', (event) => {
+// Equip an inventory consumable
+function equipEquipment(index) {
+    if (!isPlaying()) return;
+    if (!playerAlive) return;
+
+    if (index !== 2 && index !== 3) {
+        return;
+    }
+
+    if (index === equippedSlot) return;
+
+    // Cancel weapon actions
+    firing = false;
+    aiming = false;
+
+    reloading = false;
+    reloadTimer = 0;
+
+    weaponKick = 0;
+
+    equippedSlot = index;
+
+    weapon.visible = false;
+}
+
+// Check if a weapon is equipped
+function isWeaponEquipped() {
+    return equippedSlot < 2;
+}
+
+// Inventory selection controls
+window.addEventListener('keydown', event => {
+    if (!isPlaying()) return;
     if (event.repeat) return;
 
     if (event.code === 'Digit1') {
@@ -483,7 +530,11 @@ window.addEventListener('keydown', (event) => {
     }
 
     if (event.code === 'Digit3') {
-        switchWeapon(2);
+        equipEquipment(2);
+    }
+
+    if (event.code === 'Digit4') {
+        equipEquipment(3);
     }
 });
 
@@ -532,6 +583,7 @@ function updateTracers(delta) {
 function shoot() {
     if (!isPlaying()) return;
     if (!playerAlive || knockedDown) return;
+    if (!isWeaponEquipped()) return;
     if (
         reloading ||
         (!unlimitedAmmo && ammo <= 0) ||
@@ -716,6 +768,7 @@ function createHitMarker(position) {
 function startReload() {
     if (!isPlaying()) return;
     if (!playerAlive || knockedDown) return;
+    if (!isWeaponEquipped()) return;
     if (reloading) return;
     if (ammo === weaponSettings.magazineSize) return;
     if (reserveAmmo <= 0) return;
@@ -850,7 +903,8 @@ renderer.domElement.addEventListener('mousedown', (event) => {
     if (
         event.button === 0 &&
         playerAlive &&
-        !knockedDown
+        !knockedDown &&
+        isWeaponEquipped()
     ) {
         firing = true;
         shoot();
@@ -1580,7 +1634,7 @@ function updateCharacterAnimation(delta) {
     playerModel.rotation.x = 0;
     playerModel.position.y = 0;
     
-    weapon.visible = true;
+    weapon.visible = isWeaponEquipped();
 
     
     const smooth = 1 - Math.exp(-12 * delta);
@@ -1723,6 +1777,132 @@ let combatMode = false;
 let difficulty = 1;
 
 let playerHealth = 100;
+
+// Armor and equipment settings
+const armorSettings = {
+    startingTier: 4,
+    healthPerSegment: 25,
+    startingPlates: 5,
+    applicationTime: 1.0
+};
+
+const stimSettings = {
+    startingStims: 5,
+    healingAmount: 80,
+    applicationTime: 1.0,
+    healingDuration: 0.6,
+    cooldown: 2.5
+};
+
+// Player armor state
+let armorTier = armorSettings.startingTier;
+
+let playerArmor =
+    armorTier * armorSettings.healthPerSegment;
+
+let armorPlates =
+    armorSettings.startingPlates;
+
+let stimShots =
+    stimSettings.startingStims;
+
+// Equipped inventory slot
+let equippedSlot = 0;
+
+// Armor HUD elements
+const armorTrack =
+    document.getElementById('armorTrack');
+
+const armorSegments = [];
+const equipmentSlots = [];
+
+// Maximum armor capacity
+function getMaxArmor() {
+    return armorTier *
+        armorSettings.healthPerSegment;
+}
+
+// Build segmented armor HUD
+function initializeArmorHUD() {
+    armorTrack.innerHTML = '';
+    armorSegments.length = 0;
+
+    armorTrack.style.display =
+        armorTier > 0 ? 'flex' : 'none';
+
+    for (let i = 0; i < armorTier; i++) {
+        const segment =
+            document.createElement('div');
+
+        segment.className = 'armor-segment';
+
+        const fill =
+            document.createElement('div');
+
+        fill.className =
+            'armor-segment-fill';
+
+        segment.appendChild(fill);
+        armorTrack.appendChild(segment);
+
+        armorSegments.push(fill);
+    }
+}
+
+// Update armor segments
+function updateArmorHUD() {
+    for (
+        let i = 0;
+        i < armorSegments.length;
+        i++
+    ) {
+        const segmentArmor =
+            playerArmor -
+            i * armorSettings.healthPerSegment;
+
+        const percentage =
+            THREE.MathUtils.clamp(
+                segmentArmor /
+                armorSettings.healthPerSegment,
+                0,
+                1
+            ) * 100;
+
+        armorSegments[i].style.width =
+            percentage + '%';
+    }
+}
+
+// Change equipped armor tier
+function setArmorTier(tier) {
+    armorTier = THREE.MathUtils.clamp(
+        Math.floor(tier), 0, 4
+    );
+
+    playerArmor = getMaxArmor();
+
+    initializeArmorHUD();
+    updateArmorHUD();
+}
+
+// Reset player equipment
+function resetEquipment() {
+    armorTier = armorSettings.startingTier;
+
+    playerArmor = getMaxArmor();
+
+    armorPlates =
+        armorSettings.startingPlates;
+
+    stimShots =
+        stimSettings.startingStims;
+
+    equippedSlot = currentWeapon;
+
+    initializeArmorHUD();
+    updateArmorHUD();
+}
+
 let playerDeaths = 0;
 let playerAlive = true;
 let playerRespawnTimer = 0;
@@ -2306,10 +2486,26 @@ function damagePlayer(amount) {
         return;
     }
 
-    playerHealth = Math.max(
-        0,
-        playerHealth - amount
-    );
+    let remainingDamage = Math.max(0, amount);
+
+    // Armor absorbs damage first
+    if (playerArmor > 0) {
+        const absorbedDamage = Math.min(
+            playerArmor,
+            remainingDamage
+        );
+
+        playerArmor -= absorbedDamage;
+        remainingDamage -= absorbedDamage;
+    }
+
+    // Remaining damage affects health
+    if (remainingDamage > 0) {
+        playerHealth = Math.max(
+            0,
+            playerHealth - remainingDamage
+        );
+    }
 
     damageFlashTimer = 0.2;
 
@@ -2335,6 +2531,8 @@ function respawnPlayer() {
 
     playerHealth = 100;
     playerAlive = true;
+    
+    resetEquipment();
 
     velocity.set(0, 0, 0);
     verticalVelocity = 0;
@@ -3131,7 +3329,8 @@ window.addEventListener('mousedown', (event) => {
     if (
         event.button === 2 &&
         playerAlive &&
-        !knockedDown
+        !knockedDown &&
+        isWeaponEquipped()
     ) {
         aiming = true;
     }
@@ -3158,7 +3357,8 @@ window.addEventListener('keydown', (event) => {
         event.code === 'KeyQ' &&
         !event.repeat &&
         playerAlive &&
-        !knockedDown
+        !knockedDown &&
+        isWeaponEquipped()
     ) {
         aiming = !aiming;
     }
@@ -3665,13 +3865,70 @@ const weaponIcons = [
     </svg>`
 ];
 
+// Temporary equipment illustrations
+const equipmentIcons = {
+
+    armor: `<svg viewBox="0 0 40 45">
+        <path
+            d="M10 5 H30 L34 12
+               V35 L28 40 H12
+               L6 35 V12 Z"
+            fill="#8799aa"
+            stroke="#c2ccd5"
+            stroke-width="1.5"
+        />
+        <path
+            d="M12 10 H28 V32 H12 Z"
+            fill="#617587"
+        />
+        <path
+            d="M12 15 H28 M12 22 H28"
+            stroke="#aab9c5"
+            stroke-width="1"
+        />
+    </svg>`,
+
+    stim: `<svg viewBox="0 0 40 45">
+        <g transform="rotate(35 20 22)">
+            <rect
+                x="14" y="10"
+                width="12" height="23"
+                rx="2"
+                fill="#d7b34e"
+                stroke="#f2dc85"
+            />
+            <rect
+                x="18" y="4"
+                width="4" height="7"
+                fill="#cccccc"
+            />
+            <rect
+                x="11" y="9"
+                width="18" height="3"
+                fill="#aaaaaa"
+            />
+            <rect
+                x="17" y="14"
+                width="6" height="14"
+                fill="#f0d77a"
+            />
+            <path
+                d="M20 33 V42"
+                stroke="#dddddd"
+                stroke-width="2"
+            />
+        </g>
+    </svg>`
+};
+
 // Build inventory interface
 function initializeInventoryHUD() {
     inventoryBar.innerHTML = '';
+
     inventorySlots.length = 0;
+    equipmentSlots.length = 0;
 
     for (let i = 0; i < 6; i++) {
-
         const item =
             document.createElement('div');
 
@@ -3688,8 +3945,8 @@ function initializeInventoryHUD() {
         key.className = 'slot-key';
         key.textContent = i + 1;
 
-        if (i < weapons.length) {
-
+        // Weapon slots
+        if (i < 2) {
             slot.innerHTML = `
                 <div class="reload-fill"></div>
 
@@ -3712,6 +3969,40 @@ function initializeInventoryHUD() {
                 )
             });
 
+        // Equipment slots
+        } else if (i === 2 || i === 3) {
+
+            slot.classList.add('utility');
+
+            const type = i === 2
+                ? 'armor'
+                : 'stim';
+
+            slot.innerHTML = `
+                <div class="reload-fill"></div>
+
+                <div class="equipment-icon">
+                    ${equipmentIcons[type]}
+                </div>
+
+                <div class="equipment-count"></div>
+            `;
+
+            equipmentSlots.push({
+                index: i,
+                type: type,
+                slot: slot,
+
+                fill: slot.querySelector(
+                    '.reload-fill'
+                ),
+
+                count: slot.querySelector(
+                    '.equipment-count'
+                )
+            });
+
+        // Empty slots
         } else {
 
             slot.classList.add(
@@ -3742,6 +4033,9 @@ function updateGameplayHUD() {
     healthFill.style.width =
         healthPercent + '%';
 
+    // Armor
+    updateArmorHUD();
+
     // Weapon inventory
     for (
         let i = 0;
@@ -3751,19 +4045,21 @@ function updateGameplayHUD() {
         const item = inventorySlots[i];
 
         const selected =
+            i === equippedSlot;
+
+        const current =
             i === currentWeapon;
 
         item.slot.classList.toggle(
             'selected', selected
         );
 
-        // Current weapon uses live ammo.
-        // Other weapons use stored ammo.
-        const magazine = selected
+        // Current weapon uses live ammo
+        const magazine = current
             ? ammo
             : weaponInventory[i].ammo;
 
-        const reserve = selected
+        const reserve = current
             ? reserveAmmo
             : weaponInventory[i].reserveAmmo;
 
@@ -3782,12 +4078,10 @@ function updateGameplayHUD() {
             magazine === 0 && !unlimitedAmmo
         );
 
-        // Selected weapon highlight
         let fillPercent = selected ? 8 : 0;
 
-        // Bottom-to-top reload animation
+        // Reload animation
         if (selected && reloading) {
-
             const reloadProgress =
                 1 - (
                     reloadTimer /
@@ -3804,9 +4098,31 @@ function updateGameplayHUD() {
             fillPercent + '%';
     }
 
-    // Temporary player status messages
-    if (!playerAlive) {
+    // Equipment inventory
+    for (const item of equipmentSlots) {
+        const selected =
+            item.index === equippedSlot;
 
+        const count = item.type === 'armor'
+            ? armorPlates
+            : stimShots;
+
+        item.slot.classList.toggle(
+            'selected', selected
+        );
+
+        item.slot.classList.toggle(
+            'depleted', count <= 0
+        );
+
+        item.count.textContent = count;
+
+        item.fill.style.height =
+            selected ? '8%' : '0%';
+    }
+
+    // Player status
+    if (!playerAlive) {
         playerStatus.textContent =
             'RESPAWNING IN ' +
             Math.max(
@@ -3842,6 +4158,30 @@ window.addEventListener('keydown', event => {
             'hidden',
             !showDebugHud
         );
+    }
+});
+
+// Temporary armor testing controls
+window.addEventListener('keydown', event => {
+    if (!isPlaying()) return;
+    if (!playerAlive) return;
+    if (event.repeat) return;
+
+    // Cycle armor tiers
+    if (event.code === 'KeyJ') {
+        setArmorTier(
+            (armorTier + 1) % 5
+        );
+    }
+
+    // Take 25 test damage
+    if (event.code === 'KeyK') {
+        damagePlayer(25);
+    }
+
+    // Restore armor
+    if (event.code === 'KeyL') {
+        playerArmor = getMaxArmor();
     }
 });
 
@@ -3904,7 +4244,22 @@ function animate() {
 
         '<br>Health: ' +
             playerHealth + ' / 100' +
+        
+        '<br>Armor tier: ' + armorTier +
 
+        '<br>Armor: ' +
+            playerArmor + ' / ' + getMaxArmor() +
+        
+        '<br>Armor plates: ' + armorPlates +
+        
+        '<br>Stim shots: ' + stimShots +
+        
+        '<br>Equipped: ' +
+            (equippedSlot === 2
+                ? 'Armor plate'
+                : equippedSlot === 3
+                    ? 'Stim shot'
+                    : weaponSettings.name) +
         '<br>Player: ' +
             (!playerAlive
                 ? 'Respawning (' +
@@ -3982,7 +4337,8 @@ function animate() {
             (locked ? 'YES' : 'NO') +
 
         '<br>WASD | Shift | Space | Q | R' +
-        '<br>1: Rifle | 2: SMG | 3: Pistol' +
+        '<br>1: Rifle | 2: SMG | 3: Armor | 4: Stim' +
+        '<br>J: Armor Tier | K: Damage | L: Restore' +
         '<br>U: Unlimited Ammo | T: Reset Stats' +
         '<br>B: Combat | N: Difficulty | H: Heal' +
         '<br>V: Cycle Training Mode' +
@@ -3992,6 +4348,7 @@ function animate() {
 }
 
 initializeInventoryHUD();
+initializeArmorHUD();
 
 applyTrainingMode();
 
