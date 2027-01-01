@@ -310,3 +310,270 @@ button {
         min-height: 65px;
     }
 }
+
+
+/* ROB RUN inspired gameplay HUD */
+
+#hud {
+    position: fixed;
+    inset: 0;
+    padding: 0;
+    background: transparent;
+    pointer-events: none;
+    color: white;
+    z-index: 10;
+}
+
+/* Health */
+
+#healthPanel {
+    position: absolute;
+    bottom: 4.5%;
+    left: 2.2%;
+    width: 14.5%;
+    min-width: 140px;
+
+    background: rgba(40, 40, 40, 0.25);
+    padding: 5px;
+}
+
+#playerName {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+
+    font-size: 12px;
+    font-weight: bold;
+    margin-bottom: 6px;
+
+    text-shadow: 0 1px 3px #333;
+}
+
+.player-dot {
+    width: 9px;
+    height: 9px;
+    background: #91ead9;
+    border-radius: 50%;
+}
+
+#healthTrack {
+    width: 100%;
+    height: 8px;
+
+    background: rgba(40, 40, 40, 0.6);
+    border-radius: 2px;
+    overflow: hidden;
+}
+
+#healthFill {
+    width: 100%;
+    height: 100%;
+    background: #eeeeee;
+    transition: width 0.12s linear;
+}
+
+/* Weapon inventory */
+
+#inventoryBar {
+    position: absolute;
+    right: 5.8%;
+    bottom: 1%;
+
+    display: flex;
+    align-items: flex-end;
+    gap: 4px;
+}
+
+.inventory-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 7px;
+}
+
+.inventory-slot {
+    position: relative;
+
+    width: clamp(65px, 7.2vw, 140px);
+    height: clamp(32px, 2.9vw, 58px);
+
+    background: linear-gradient(
+        to top,
+        rgba(115, 155, 100, 0.65),
+        rgba(55, 55, 55, 0.45)
+    );
+
+    border: 1px solid rgba(220, 220, 220, 0.2);
+    border-radius: 3px;
+
+    overflow: hidden;
+}
+
+.inventory-slot.utility {
+    width: clamp(28px, 2.8vw, 55px);
+}
+
+.inventory-slot.empty {
+    background: rgba(55, 55, 55, 0.35);
+}
+
+.inventory-slot.selected {
+    border-color: rgba(210, 255, 120, 0.7);
+}
+
+/* Animated reload fill */
+
+.reload-fill {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+
+    width: 100%;
+    height: 0%;
+
+    background: rgba(190, 245, 85, 0.75);
+    z-index: 1;
+}
+
+/* Weapon illustrations */
+
+.weapon-icon {
+    position: absolute;
+    inset: 0;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    padding: 4px 6px 8px;
+    z-index: 2;
+}
+
+.weapon-icon svg {
+    width: 100%;
+    height: 100%;
+    filter: drop-shadow(
+        0 1px 1px rgba(0, 0, 0, 0.6)
+    );
+}
+
+/* Ammunition display */
+
+.slot-ammo {
+    position: absolute;
+    bottom: 2px;
+    right: 4px;
+
+    font-size: clamp(10px, 1vw, 17px);
+    font-weight: bold;
+
+    color: #f5f5e9;
+    text-shadow: 0 1px 2px #333;
+
+    z-index: 3;
+}
+
+.slot-ammo.low {
+    color: #ef9d51;
+}
+
+/* Number shortcuts */
+
+.slot-key {
+    min-width: 13px;
+    padding: 2px 3px;
+
+    background: rgba(50, 50, 50, 0.6);
+    border-radius: 1px;
+
+    text-align: center;
+    font-size: 11px;
+    font-weight: bold;
+}
+
+/* Empty equipment slots */
+
+.empty-icon {
+    position: absolute;
+    inset: 0;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    color: rgba(220, 220, 220, 0.3);
+    font-size: 25px;
+}
+
+/* Small white crosshair */
+
+#crosshair {
+    width: 3px;
+    height: 3px;
+
+    border-radius: 50%;
+    background: white;
+
+    font-size: 0;
+    box-shadow: 0 0 2px #555;
+}
+
+#crosshair.hit {
+    width: 18px;
+    height: 18px;
+
+    background: transparent;
+    border-radius: 0;
+    box-shadow: none;
+}
+
+#crosshair.hit::before,
+#crosshair.hit::after {
+    content: "";
+
+    position: absolute;
+    top: 8px;
+    left: 1px;
+
+    width: 16px;
+    height: 2px;
+
+    background: white;
+}
+
+#crosshair.hit::before {
+    transform: rotate(45deg);
+}
+
+#crosshair.hit::after {
+    transform: rotate(-45deg);
+}
+
+/* Knockdown and respawn messages */
+
+#playerStatus {
+    position: absolute;
+    top: 60%;
+    left: 50%;
+    transform: translateX(-50%);
+
+    font-size: 14px;
+    font-weight: bold;
+
+    text-align: center;
+    text-shadow: 0 1px 4px #111;
+}
+
+/* Optional debug overlay */
+
+#debugHud {
+    position: absolute;
+    top: 15px;
+    left: 15px;
+
+    background: rgba(0, 0, 0, 0.65);
+    padding: 10px;
+
+    font-size: 12px;
+    line-height: 1.4;
+}
