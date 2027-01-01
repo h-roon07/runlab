@@ -1,4 +1,3 @@
-
 * {
     box-sizing: border-box;
 }
@@ -8,18 +7,37 @@ body {
     overflow: hidden;
     background: #111;
     font-family: Arial, sans-serif;
+
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
 }
 
 canvas {
     display: block;
 }
 
+body.playing,
+body.playing canvas {
+    cursor: none;
+}
+
+/* Hidden elements */
+
+.hidden {
+    display: none !important;
+}
+
+/* Existing gameplay HUD */
+
 #hud {
     position: fixed;
     top: 15px;
     left: 15px;
+
     color: white;
     background: rgba(0, 0, 0, 0.5);
+
     padding: 10px;
     z-index: 10;
     pointer-events: none;
@@ -29,17 +47,266 @@ canvas {
     position: fixed;
     top: 50%;
     left: 50%;
+
     transform: translate(-50%, -50%);
+
     color: white;
     font-size: 24px;
+
     z-index: 10;
     pointer-events: none;
 }
 
-body, canvas {
-    cursor: none;
-    touch-action: none;
-    user-select: none;
-    -webkit-user-select: none;
+/* Menu background */
+
+.menu-overlay {
+    position: fixed;
+    inset: 0;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    background: rgba(8, 12, 18, 0.92);
+
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+
+    z-index: 100;
+
+    padding: 20px;
+    overflow-y: auto;
+
+    touch-action: pan-y;
+    cursor: default;
 }
 
+/* Menu container */
+
+.menu-panel {
+    width: 100%;
+    max-width: 560px;
+
+    padding: 30px;
+
+    background: #151c25;
+    border: 1px solid #303a48;
+    border-radius: 14px;
+
+    color: white;
+}
+
+.eyebrow {
+    color: #8b9aab;
+    font-size: 11px;
+    letter-spacing: 3px;
+    text-align: center;
+}
+
+.menu-panel h1 {
+    font-size: 64px;
+    letter-spacing: 8px;
+    text-align: center;
+
+    margin: 12px 0 0;
+}
+
+.menu-panel h2 {
+    font-size: 36px;
+    letter-spacing: 4px;
+    text-align: center;
+
+    margin: 20px 0 30px;
+}
+
+.subtitle {
+    color: #8996a6;
+    font-size: 12px;
+    letter-spacing: 4px;
+    text-align: center;
+
+    margin: 8px 0 35px;
+}
+
+.section-label {
+    color: #a0adbc;
+    font-size: 11px;
+    letter-spacing: 2px;
+
+    margin: 20px 0 12px;
+}
+
+/* Training mode cards */
+
+.mode-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+}
+
+button {
+    font-family: inherit;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.mode-card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+
+    min-height: 85px;
+    padding: 15px;
+
+    background: #202936;
+    border: 1px solid #354252;
+    border-radius: 8px;
+
+    color: white;
+    text-align: left;
+}
+
+.mode-card strong {
+    font-size: 14px;
+    letter-spacing: 1px;
+}
+
+.mode-card span {
+    color: #9caabb;
+    font-size: 12px;
+
+    margin-top: 7px;
+}
+
+.mode-card.selected {
+    background: #203a33;
+    border-color: #52c99a;
+}
+
+.mode-card.selected strong {
+    color: #70dfb4;
+}
+
+/* Combat selection */
+
+.combat-options {
+    display: flex;
+    gap: 10px;
+}
+
+.combat-option {
+    flex: 1;
+
+    padding: 12px;
+
+    background: #202936;
+    border: 1px solid #354252;
+    border-radius: 6px;
+
+    color: #a0adbc;
+    font-weight: bold;
+}
+
+.combat-option.selected {
+    background: #203a33;
+    border-color: #52c99a;
+    color: #70dfb4;
+}
+
+.combat-option:disabled {
+    opacity: 0.35;
+    cursor: default;
+}
+
+/* Main buttons */
+
+.primary-button,
+.secondary-button {
+    width: 100%;
+
+    padding: 16px;
+    margin-top: 14px;
+
+    border-radius: 7px;
+
+    font-size: 14px;
+    font-weight: bold;
+    letter-spacing: 2px;
+}
+
+.primary-button {
+    background: #25805f;
+    border: 1px solid #43a881;
+    color: white;
+}
+
+.secondary-button {
+    background: #202936;
+    border: 1px solid #354252;
+    color: white;
+}
+
+.primary-button:hover {
+    background: #30966f;
+}
+
+.secondary-button:hover,
+.mode-card:hover {
+    border-color: #52c99a;
+}
+
+.version {
+    margin-top: 22px;
+
+    text-align: center;
+    color: #667587;
+
+    font-size: 10px;
+    letter-spacing: 2px;
+}
+
+/* Pause menu */
+
+.pause-panel {
+    max-width: 380px;
+}
+
+#pauseButton {
+    position: fixed;
+    top: 15px;
+    right: 15px;
+
+    width: 44px;
+    height: 44px;
+
+    background: rgba(0, 0, 0, 0.65);
+    border: 1px solid #777;
+    border-radius: 7px;
+
+    color: white;
+    font-size: 20px;
+    font-weight: bold;
+
+    z-index: 20;
+    cursor: pointer;
+}
+
+@media (max-height: 650px) {
+    .menu-panel {
+        padding: 18px;
+        margin: auto;
+    }
+
+    .menu-panel h1 {
+        font-size: 40px;
+    }
+
+    .subtitle {
+        margin-bottom: 15px;
+    }
+
+    .mode-card {
+        min-height: 65px;
+    }
+}
