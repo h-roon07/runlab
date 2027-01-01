@@ -244,6 +244,8 @@ function updateMuzzleFlash(delta) {
 const keys = {};
 
 window.addEventListener('keydown', (event) => {
+    if (!isPlaying()) return;
+
     keys[event.code] = true;
 });
 
@@ -265,6 +267,28 @@ let shots = 0;
 
 const sensitivity = 0.002;
 const hud = document.getElementById('hud');
+
+// Game state management
+let gameState = 'menu';
+
+let selectedTrainingMode = 0;
+let selectedCombatMode = false;
+
+const mainMenu =
+    document.getElementById('mainMenu');
+
+const pauseMenu =
+    document.getElementById('pauseMenu');
+
+const crosshair =
+    document.getElementById('crosshair');
+
+const pauseButton =
+    document.getElementById('pauseButton');
+
+function isPlaying() {
+    return gameState === 'playing';
+}
 
 // Shooting system
 const shootingRay = new THREE.Raycaster();
@@ -382,6 +406,7 @@ function updateRecoil(delta) {
 
 // Weapon switching
 function switchWeapon(index) {
+    if (!isPlaying()) return;
     if (index === currentWeapon) return;
     if (index < 0 || index >= weapons.length) return;
 
@@ -467,6 +492,7 @@ function updateTracers(delta) {
 }
 
 function shoot() {
+    if (!isPlaying()) return;
     if (!playerAlive || knockedDown) return;
     if (
         reloading ||
@@ -653,6 +679,7 @@ function createHitMarker(position) {
 
 // Reloading
 function startReload() {
+    if (!isPlaying()) return;
     if (!playerAlive || knockedDown) return;
     if (reloading) return;
     if (ammo === weaponSettings.magazineSize) return;
@@ -784,6 +811,7 @@ function playHitSound() {
 
 // Shooting controls
 renderer.domElement.addEventListener('mousedown', (event) => {
+    if (!isPlaying()) return;
     if (
         event.button === 0 &&
         playerAlive &&
@@ -812,6 +840,7 @@ document.addEventListener('visibilitychange', () => {
 
 // Practice controls
 window.addEventListener('keydown', (event) => {
+    if (!isPlaying()) return;
     if (event.repeat) return;
 
     // Toggle unlimited ammunition
@@ -845,10 +874,13 @@ window.addEventListener('keydown', (event) => {
 
 // Combat mode controls
 window.addEventListener('keydown', (event) => {
+    if (!isPlaying()) return;
     if (event.repeat) return;
 
     // Toggle passive/combat mode
     if (event.code === 'KeyB') {
+        if (!infantryMode) return;
+    
         combatMode = !combatMode;
 
         for (const bot of bots) {
@@ -896,6 +928,10 @@ function applyTrainingMode() {
 
     stationaryMode = trainingMode === 3;
 
+    if (!infantryMode) {
+        combatMode = false;
+    }
+
     for (const bot of bots) {
         bot.group.visible =
             infantryMode && bot.active;
@@ -922,6 +958,7 @@ function applyTrainingMode() {
 
 // Training mode controls
 window.addEventListener('keydown', (event) => {
+    if (!isPlaying()) return;
     if (event.repeat) return;
 
     if (event.code === 'KeyV') {
@@ -972,6 +1009,7 @@ function updateWeapon(delta) {
 
 // Attempt mouse capture
 renderer.domElement.addEventListener('click', async () => {
+    if (!isPlaying()) return;
     if (!document.pointerLockElement) {
         try {
             await renderer.domElement.requestPointerLock();
@@ -983,6 +1021,7 @@ renderer.domElement.addEventListener('click', async () => {
 
 // Camera rotation
 document.addEventListener('pointermove', (event) => {
+    if (!isPlaying()) return;
     if (event.pointerType !== 'mouse') {
         return;
     }
@@ -1262,6 +1301,7 @@ function updateMovementState() {
 
 // Jump controls
 window.addEventListener('keydown', (event) => {
+    if (!isPlaying()) return;
     if (event.code === 'Space') {
         event.preventDefault();
 
@@ -3052,6 +3092,7 @@ const aimCamera = {
 
 // Right-click to aim
 window.addEventListener('mousedown', (event) => {
+    if (!isPlaying()) return;
     if (
         event.button === 2 &&
         playerAlive &&
@@ -3077,6 +3118,7 @@ window.addEventListener('blur', () => {
 
 // Alternative aiming key for iPad testing
 window.addEventListener('keydown', (event) => {
+    if (!isPlaying()) return;
     if (
         event.code === 'KeyQ' &&
         !event.repeat &&
@@ -3175,6 +3217,352 @@ function updateCamera(delta) {
     camera.rotation.set(pitch, yaw, 0);
 }
 
+// Clear current input
+function clearInputs() {
+    for (const key of Object.keys(keys)) {
+        keys[key] = false;
+    }
+
+    firing = false;
+    aiming = false;
+}
+
+// Reset session statistics
+function resetSessionStats() {
+    shots = 0;
+    totalHits = 0;
+    kills = 0;
+    headshots = 0;
+
+    botKills = 0;
+    vehicleKills = 0;
+    occupantKills = 0;
+
+    playerDeaths = 0;
+}
+
+// Clear bullet effects
+function clearBulletEffects() {
+    for (const marker of hitMarkers) {
+        scene.remove(marker);
+        marker.geometry.dispose();
+        marker.material.dispose();
+    }
+
+    hitMarkers.length = 0;
+
+    for (const tracer of tracers) {
+        scene.remove(tracer.mesh);
+        tracer.mesh.geometry.dispose();
+        tracer.mesh.material.dispose();
+    }
+
+    tracers.length = 0;
+
+    flashTimer = 0;
+    muzzleFlash.visible = false;
+    muzzleLight.visible = false;
+
+    hitmarkerTimer = 0;
+    damageFlashTimer = 0;
+
+    damageOverlay.style.opacity = 0;
+
+    updateHitmarker(0);
+}
+
+// Reset the complete training session
+function resetTrainingSession() {
+    clearInputs();
+    resetSessionStats();
+    clearBulletEffects();
+
+    // Restore all weapon ammunition
+    for (let i = 0; i < weapons.length; i++) {
+        weaponInventory[i].ammo =
+            weapons[i].magazineSize;
+
+        weaponInventory[i].reserveAmmo =
+            weapons[i].reserve;
+    }
+
+    currentWeapon = 0;
+    weaponSettings = weapons[0];
+
+    sprayIndex = 0;
+    timeSinceShot = 1;
+    weaponKick = 0;
+
+    unlimitedAmmo = false;
+
+    respawnPlayer();
+
+    // Reset stationary targets
+    for (const collider of colliders) {
+        const target = collider.mesh;
+
+        if (!target.userData.isTarget) {
+            continue;
+        }
+
+        target.userData.health =
+            target.userData.maxHealth;
+
+        target.userData.active = true;
+        target.userData.respawnTimer = 0;
+    }
+
+    // Reset infantry
+    for (const bot of bots) {
+        bot.active = true;
+
+        bot.health = botSettings.health;
+        bot.respawnTimer = 0;
+
+        bot.group.position.set(
+            bot.spawnX, 0, bot.spawnZ
+        );
+
+        bot.fireTimer = 1;
+        bot.reactionTimer = 0;
+
+        bot.weapon.visible = combatMode;
+
+        chooseBotDirection(bot);
+
+        bot.group.updateMatrixWorld(true);
+    }
+
+    // Reset vehicles
+    for (const vehicle of vehicles) {
+        respawnVehicle(vehicle);
+    }
+
+    applyTrainingMode();
+
+    // Reset camera and animation
+    cameraDistance = normalCamera.distance;
+    cameraShoulder = normalCamera.shoulder;
+    cameraHeight = normalCamera.height;
+
+    animationBlend = 0;
+    bodyBob = 0;
+    weaponBob = 0;
+
+    sprinting = false;
+    movementState = 'Idle';
+
+    updateCharacterAnimation(0);
+    updateCamera(0);
+
+    clock.getDelta();
+}
+
+
+// Update visible interface
+function updateGameInterface() {
+    const playing = gameState === 'playing';
+    const paused = gameState === 'paused';
+    const menu = gameState === 'menu';
+
+    mainMenu.classList.toggle(
+        'hidden', !menu
+    );
+
+    pauseMenu.classList.toggle(
+        'hidden', !paused
+    );
+
+    hud.classList.toggle(
+        'hidden', !playing
+    );
+
+    crosshair.classList.toggle(
+        'hidden', !playing
+    );
+
+    pauseButton.classList.toggle(
+        'hidden', !playing
+    );
+
+    document.body.classList.toggle(
+        'playing', playing
+    );
+}
+
+// Release captured mouse
+function releaseMouse() {
+    if (
+        document.pointerLockElement &&
+        document.exitPointerLock
+    ) {
+        document.exitPointerLock();
+    }
+}
+
+// Start a new session
+function startTraining() {
+    trainingMode = selectedTrainingMode;
+
+    combatMode =
+        selectedCombatMode &&
+        (trainingMode === 0 || trainingMode === 2);
+
+    resetTrainingSession();
+
+    gameState = 'playing';
+
+    updateGameInterface();
+}
+
+// Pause gameplay
+function pauseTraining() {
+    if (!isPlaying()) return;
+
+    gameState = 'paused';
+
+    clearInputs();
+    releaseMouse();
+
+    updateGameInterface();
+}
+
+// Resume gameplay
+function resumeTraining() {
+    if (gameState !== 'paused') return;
+
+    clearInputs();
+
+    clock.getDelta();
+
+    gameState = 'playing';
+
+    updateGameInterface();
+}
+
+// Restart the current session
+function restartTraining() {
+    resetTrainingSession();
+
+    gameState = 'playing';
+
+    updateGameInterface();
+}
+
+// Return to main menu
+function returnToMainMenu() {
+    gameState = 'menu';
+
+    clearInputs();
+    releaseMouse();
+
+    updateGameInterface();
+}
+
+// Update selected menu options
+function updateMenuSelection() {
+    document.querySelectorAll('.mode-card')
+        .forEach(button => {
+            const mode =
+                Number(button.dataset.mode);
+
+            button.classList.toggle(
+                'selected',
+                mode === selectedTrainingMode
+            );
+        });
+
+    const combatAvailable =
+        selectedTrainingMode === 0 ||
+        selectedTrainingMode === 2;
+
+    if (!combatAvailable) {
+        selectedCombatMode = false;
+    }
+
+    document.querySelectorAll('.combat-option')
+        .forEach(button => {
+            const combat =
+                button.dataset.combat === 'true';
+
+            button.classList.toggle(
+                'selected',
+                combat === selectedCombatMode
+            );
+
+            button.disabled =
+                combat && !combatAvailable;
+        });
+}
+
+// Training mode selection
+document.querySelectorAll('.mode-card')
+    .forEach(button => {
+        button.addEventListener('click', () => {
+            selectedTrainingMode =
+                Number(button.dataset.mode);
+
+            updateMenuSelection();
+        });
+    });
+
+// Combat selection
+document.querySelectorAll('.combat-option')
+    .forEach(button => {
+        button.addEventListener('click', () => {
+            selectedCombatMode =
+                button.dataset.combat === 'true';
+
+            updateMenuSelection();
+        });
+    });
+
+// Menu button events
+document.getElementById('startButton')
+    .addEventListener('click', startTraining);
+
+document.getElementById('resumeButton')
+    .addEventListener('click', resumeTraining);
+
+document.getElementById('restartButton')
+    .addEventListener('click', restartTraining);
+
+document.getElementById('mainMenuButton')
+    .addEventListener('click', returnToMainMenu);
+
+pauseButton.addEventListener(
+    'click', pauseTraining
+);
+
+// Pause keyboard shortcut
+window.addEventListener('keydown', event => {
+    if (event.repeat) return;
+
+    if (
+        event.code === 'Escape' ||
+        event.code === 'KeyP'
+    ) {
+        event.preventDefault();
+
+        if (gameState === 'playing') {
+            pauseTraining();
+
+        } else if (gameState === 'paused') {
+            resumeTraining();
+        }
+    }
+});
+
+// Automatically pause if leaving the page
+document.addEventListener(
+    'visibilitychange',
+    () => {
+        if (document.hidden && isPlaying()) {
+            pauseTraining();
+        }
+    }
+);
+
 // Game loop
 function animate() {
     requestAnimationFrame(animate);
@@ -3182,6 +3570,12 @@ function animate() {
     const delta = Math.min(
         clock.getDelta(), 0.05
     );
+
+    // Freeze simulation outside gameplay
+    if (!isPlaying()) {
+        renderer.render(scene, camera);
+        return;
+    }
 
     updatePlayerCombat(delta);
     updateKnockdown(delta);
@@ -3308,12 +3702,19 @@ function animate() {
         '<br>1: Rifle | 2: SMG | 3: Pistol' +
         '<br>U: Unlimited Ammo | T: Reset Stats' +
         '<br>B: Combat | N: Difficulty | H: Heal' +
-        '<br>V: Cycle Training Mode';
+        '<br>V: Cycle Training Mode' +
+        '<br>P / Esc: Pause';
 
     renderer.render(scene, camera);
 }
 
 applyTrainingMode();
+
+updateMenuSelection();
+updateGameInterface();
+
+updateCamera(0);
+
 animate();
 
 // Handle screen resizing
