@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -122,13 +123,36 @@
 
     <!-- Gameplay interface -->
     <div id="hud" class="hidden">
-        RunLab
+
+        <!-- Player health -->
+        <div id="healthPanel">
+
+            <div id="playerName">
+                <span class="player-dot"></span>
+                Player
+            </div>
+
+            <div id="healthTrack">
+                <div id="healthFill"></div>
+            </div>
+
+        </div>
+
+        <!-- Weapon inventory -->
+        <div id="inventoryBar"></div>
+
+        <!-- Knockdown and respawn status -->
+        <div id="playerStatus"></div>
+
+        <!-- Debug information -->
+        <div id="debugHud" class="hidden"></div>
+
     </div>
 
-    <div id="crosshair" class="hidden">
-        +
-    </div>
+    <!-- Crosshair -->
+    <div id="crosshair" class="hidden"></div>
 
+    <!-- Pause button -->
     <button id="pauseButton" class="hidden">
         II
     </button>
