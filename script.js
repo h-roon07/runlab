@@ -1479,7 +1479,7 @@ function updateKnockdown(delta) {
             elapsed / knockdownSettings.fallTime;
 
         knockdownAngle =
-            -Math.PI / 2 *
+            Math.PI / 2 *
             THREE.MathUtils.smoothstep(
                 progress, 0, 1
             );
@@ -1488,7 +1488,7 @@ function updateKnockdown(delta) {
 
     } else if (elapsed < recoveryStart) {
         // Lie on back
-        knockdownAngle = -Math.PI / 2;
+        knockdownAngle = Math.PI / 2;
 
         movementState = 'Knocked Down';
 
@@ -1499,7 +1499,7 @@ function updateKnockdown(delta) {
             knockdownSettings.recoveryTime;
 
         knockdownAngle =
-            -Math.PI / 2 *
+            Math.PI / 2 *
             (1 - THREE.MathUtils.smoothstep(
                 progress, 0, 1
             ));
