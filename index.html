@@ -1,15 +1,140 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
     <title>RunLab</title>
+
     <link rel="stylesheet" href="./style.css">
 </head>
+
 <body>
-    <div id="hud">RunLab - Technical Test</div>
-    <div id="crosshair">+</div>
-    <script type="module" src="./script.js"></script>
+
+    <!-- Main menu -->
+    <div id="mainMenu" class="menu-overlay">
+
+        <div class="menu-panel">
+
+            <div class="eyebrow">
+                PERSONAL COMBAT TRAINER
+            </div>
+
+            <h1>RUNLAB</h1>
+
+            <p class="subtitle">
+                TRAIN. ADAPT. IMPROVE.
+            </p>
+
+            <div class="section-label">
+                SELECT TRAINING MODE
+            </div>
+
+            <div class="mode-grid">
+
+                <button class="mode-card selected"
+                        data-mode="0">
+                    <strong>INFANTRY</strong>
+                    <span>Moving infantry targets</span>
+                </button>
+
+                <button class="mode-card"
+                        data-mode="1">
+                    <strong>VEHICLES</strong>
+                    <span>Moving vehicle targets</span>
+                </button>
+
+                <button class="mode-card"
+                        data-mode="2">
+                    <strong>COMBINED</strong>
+                    <span>Infantry and vehicles</span>
+                </button>
+
+                <button class="mode-card"
+                        data-mode="3">
+                    <strong>STATIONARY</strong>
+                    <span>Accuracy and recoil</span>
+                </button>
+
+            </div>
+
+            <div class="section-label">
+                COMBAT SETTINGS
+            </div>
+
+            <div class="combat-options">
+
+                <button class="combat-option selected"
+                        data-combat="false">
+                    PASSIVE
+                </button>
+
+                <button class="combat-option"
+                        data-combat="true">
+                    COMBAT
+                </button>
+
+            </div>
+
+            <button id="startButton"
+                    class="primary-button">
+                START TRAINING
+            </button>
+
+            <div class="version">
+                RUNLAB · DEVELOPMENT BUILD 0.4
+            </div>
+
+        </div>
+
+    </div>
+
+    <!-- Pause menu -->
+    <div id="pauseMenu"
+         class="menu-overlay hidden">
+
+        <div class="menu-panel pause-panel">
+
+            <div class="eyebrow">RUNLAB</div>
+
+            <h2>PAUSED</h2>
+
+            <button id="resumeButton"
+                    class="primary-button">
+                RESUME TRAINING
+            </button>
+
+            <button id="restartButton"
+                    class="secondary-button">
+                RESTART SESSION
+            </button>
+
+            <button id="mainMenuButton"
+                    class="secondary-button">
+                MAIN MENU
+            </button>
+
+        </div>
+
+    </div>
+
+    <!-- Gameplay interface -->
+    <div id="hud" class="hidden">
+        RunLab
+    </div>
+
+    <div id="crosshair" class="hidden">
+        +
+    </div>
+
+    <button id="pauseButton" class="hidden">
+        II
+    </button>
+
+    <script type="module"
+            src="./script.js"></script>
+
 </body>
 </html>
