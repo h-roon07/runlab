@@ -290,6 +290,23 @@ function isPlaying() {
     return gameState === 'playing';
 }
 
+// Gameplay HUD
+const inventoryBar =
+    document.getElementById('inventoryBar');
+
+const healthFill =
+    document.getElementById('healthFill');
+
+const playerStatus =
+    document.getElementById('playerStatus');
+
+const debugHud =
+    document.getElementById('debugHud');
+
+let showDebugHud = false;
+
+const inventorySlots = [];
+
 // Shooting system
 const shootingRay = new THREE.Raycaster();
 const screenCenter = new THREE.Vector2(0, 0);
@@ -639,18 +656,15 @@ function updateTargets(delta) {
 
 // Hitmarker feedback
 function updateHitmarker(delta) {
+
     hitmarkerTimer = Math.max(
         0, hitmarkerTimer - delta
     );
 
-    const crosshair =
-        document.getElementById('crosshair');
-
-    crosshair.textContent =
-        hitmarkerTimer > 0 ? '×' : '+';
-
-    crosshair.style.color =
-        hitmarkerTimer > 0 ? '#ff4444' : 'white';
+    crosshair.classList.toggle(
+        'hit',
+        hitmarkerTimer > 0
+    );
 }
 
 // Create visible bullet impact
@@ -3563,6 +3577,253 @@ document.addEventListener(
     }
 );
 
+// Temporary weapon HUD illustrations
+const weaponIcons = [
+
+    // Rifle
+    `<svg viewBox="0 0 120 45">
+        <path
+            d="M5 17 H40 V12 H70 V17
+               H85 L110 12 V25
+               L88 27 L72 22 H55
+               L48 40 L36 35 L43 23 H5 Z"
+            fill="#30342f"
+        />
+        <rect
+            x="0" y="16"
+            width="20" height="3"
+            fill="#222"
+        />
+        <path
+            d="M75 17 H85 L110 12
+               V25 L88 27 L75 22 Z"
+            fill="#79553b"
+        />
+        <path
+            d="M60 23 L65 35 H71
+               L66 23 Z"
+            fill="#292929"
+        />
+    </svg>`,
+
+    // SMG
+    `<svg viewBox="0 0 120 45">
+        <path
+            d="M20 13 H85 V25 H60
+               L57 40 H46 L49 25 H20 Z"
+            fill="#30332f"
+        />
+        <rect
+            x="4" y="16"
+            width="20" height="5"
+            fill="#252525"
+        />
+        <path
+            d="M85 17 H112 V21 H85 Z"
+            fill="#303030"
+        />
+        <rect
+            x="65" y="24"
+            width="10" height="15"
+            fill="#353535"
+        />
+    </svg>`,
+
+    // Pistol
+    `<svg viewBox="0 0 120 45">
+        <path
+            d="M28 8 H95 V20 H67
+               L61 40 H45 L50 20 H28 Z"
+            fill="#30332f"
+        />
+        <rect
+            x="32" y="9"
+            width="60" height="4"
+            fill="#50534e"
+        />
+    </svg>`
+];
+
+// Build inventory interface
+function initializeInventoryHUD() {
+    inventoryBar.innerHTML = '';
+    inventorySlots.length = 0;
+
+    for (let i = 0; i < 6; i++) {
+
+        const item =
+            document.createElement('div');
+
+        item.className = 'inventory-item';
+
+        const slot =
+            document.createElement('div');
+
+        slot.className = 'inventory-slot';
+
+        const key =
+            document.createElement('div');
+
+        key.className = 'slot-key';
+        key.textContent = i + 1;
+
+        if (i < weapons.length) {
+
+            slot.innerHTML = `
+                <div class="reload-fill"></div>
+
+                <div class="weapon-icon">
+                    ${weaponIcons[i] || ''}
+                </div>
+
+                <div class="slot-ammo"></div>
+            `;
+
+            inventorySlots.push({
+                slot: slot,
+
+                fill: slot.querySelector(
+                    '.reload-fill'
+                ),
+
+                ammo: slot.querySelector(
+                    '.slot-ammo'
+                )
+            });
+
+        } else {
+
+            slot.classList.add(
+                'utility', 'empty'
+            );
+
+            slot.innerHTML = `
+                <div class="empty-icon">×</div>
+            `;
+        }
+
+        item.appendChild(slot);
+        item.appendChild(key);
+
+        inventoryBar.appendChild(item);
+    }
+}
+
+// Update gameplay HUD
+function updateGameplayHUD() {
+
+    // Health
+    const healthPercent =
+        THREE.MathUtils.clamp(
+            playerHealth, 0, 100
+        );
+
+    healthFill.style.width =
+        healthPercent + '%';
+
+    // Weapon inventory
+    for (
+        let i = 0;
+        i < inventorySlots.length;
+        i++
+    ) {
+        const item = inventorySlots[i];
+
+        const selected =
+            i === currentWeapon;
+
+        item.slot.classList.toggle(
+            'selected', selected
+        );
+
+        // Current weapon uses live ammo.
+        // Other weapons use stored ammo.
+        const magazine = selected
+            ? ammo
+            : weaponInventory[i].ammo;
+
+        const reserve = selected
+            ? reserveAmmo
+            : weaponInventory[i].reserveAmmo;
+
+        const ammoText = unlimitedAmmo
+            ? '∞'
+            : magazine + '|' + reserve;
+
+        if (
+            item.ammo.textContent !== ammoText
+        ) {
+            item.ammo.textContent = ammoText;
+        }
+
+        item.ammo.classList.toggle(
+            'low',
+            magazine === 0 && !unlimitedAmmo
+        );
+
+        // Selected weapon highlight
+        let fillPercent = selected ? 8 : 0;
+
+        // Bottom-to-top reload animation
+        if (selected && reloading) {
+
+            const reloadProgress =
+                1 - (
+                    reloadTimer /
+                    weaponSettings.reloadTime
+                );
+
+            fillPercent =
+                THREE.MathUtils.clamp(
+                    reloadProgress, 0, 1
+                ) * 100;
+        }
+
+        item.fill.style.height =
+            fillPercent + '%';
+    }
+
+    // Temporary player status messages
+    if (!playerAlive) {
+
+        playerStatus.textContent =
+            'RESPAWNING IN ' +
+            Math.max(
+                0, playerRespawnTimer
+            ).toFixed(1);
+
+    } else if (knockedDown) {
+
+        playerStatus.textContent =
+            'GETTING UP';
+
+    } else {
+
+        playerStatus.textContent = '';
+    }
+}
+
+// Toggle debugging information
+window.addEventListener('keydown', event => {
+
+    if (!isPlaying()) return;
+    if (event.repeat) return;
+
+    if (
+        event.code === 'F2' ||
+        event.code === 'KeyI'
+    ) {
+        event.preventDefault();
+
+        showDebugHud = !showDebugHud;
+
+        debugHud.classList.toggle(
+            'hidden',
+            !showDebugHud
+        );
+    }
+});
+
 // Game loop
 function animate() {
     requestAnimationFrame(animate);
@@ -3597,12 +3858,13 @@ function animate() {
     updateWeapon(delta);
     updateTargets(delta);
     updateHitmarker(delta);
+    updateGameplayHUD();
 
     const locked =
         document.pointerLockElement ===
         renderer.domElement;
 
-    hud.innerHTML =
+    debugHud.innerHTML =
         'RunLab - Training Arena' +
         
         '<br>Practice: ' +
@@ -3708,12 +3970,16 @@ function animate() {
     renderer.render(scene, camera);
 }
 
+initializeInventoryHUD();
+
 applyTrainingMode();
 
 updateMenuSelection();
 updateGameInterface();
 
 updateCamera(0);
+
+updateGameplayHUD();
 
 animate();
 
